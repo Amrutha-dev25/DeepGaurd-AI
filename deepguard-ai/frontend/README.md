@@ -1,124 +1,88 @@
-# DeepGuard AI — Frontend
+# DeepGuard AI: Frontend
 
-The frontend is a **React 19** single-page application built with **Vite**, **TypeScript**, and **Tailwind CSS**. It provides the user interface for uploading images/videos, viewing forensic analysis results, and exploring interactive overlays.
+React 19, TypeScript, Vite and Tailwind CSS.
 
----
-
-## Folder Layout
+## Structure
 
 ```
-frontend/
-├── src/
-│   ├── components/
-│   │   ├── Header.tsx              # App bar with logo & nav
-│   │   ├── Footer.tsx              # Footer with links
-│   │   ├── UploadZone.tsx          # Drag-and-drop file upload
-│   │   ├── InteractiveViewer.tsx   # Zoomable viewer with anomaly overlays
-│   │   ├── LoggerPane.tsx          # Real-time pipeline log panel
-│   │   ├── ReportPane.tsx          # Formatted analysis report display
-│   │   └── SpaceBackgroundGrid.tsx # Animated background effect
-│   ├── utils/
-│   │   └── api.ts                  # Backend API client (fetch wrapper)
-│   ├── data/
-│   │   └── samples.ts              # Static demo exhibits
-│   ├── types.ts                    # TypeScript type definitions
-│   ├── App.tsx                     # Root app component
-│   ├── main.tsx                    # React entry point
-│   └── index.css                   # Tailwind imports + global styles
-├── tests/
-│   └── e2e/                        # Playwright end-to-end tests
-├── index.html                      # Vite HTML entry
-├── vite.config.ts                  # Vite configuration (dev proxy, build)
-├── tsconfig.json                   # TypeScript config
-├── playwright.config.ts            # Playwright test config
-├── package.json                    # Dependencies & scripts
-├── .env.example                    # Dev environment variables
-└── .env.production.example         # Production environment variables
+src/
+├── main.tsx                 Entry point
+├── app/
+│   ├── App.tsx              Active tab, shared state, page switching
+│   └── ErrorBoundary.tsx    Message instead of a blank page after a crash
+├── pages/                   One file per tab: Home, Samples, Investigation, Contact
+├── components/              Reusable, no backend calls
+│   ├── common/              AlertMessage, FadeInSection
+│   ├── layout/              Header, Footer, background, page fade
+│   └── evidence/            Media viewer, markers, tooltip, diagnostic buttons
+├── features/                Everything specific to one task
+│   ├── home/                The four home page sections
+│   ├── samples/             Sample cards, report window, sample data
+│   ├── upload/              UploadZone
+│   ├── investigation/       useInvestigation, progress bar, report
+│   ├── reports/             PDF export
+│   └── contact/             Disabled form and placeholder details
+├── services/                The only code that talks to the backend
+│   ├── apiClient.ts         Base URL, errors
+│   ├── analysisService.ts   analyzeMedia(file)
+│   └── analysisMapper.ts    Backend JSON to MediaReport
+├── types/                   api.ts (backend JSON), media.ts, navigation.ts
+├── utils/                   verdict.ts, verdictStyles.ts
+└── styles/                  index.css (Tailwind)
 ```
 
----
+Imports go one way: `app` → `pages` → `features` → `components`, `services` → `utils`, `types`.
 
-## Key Files
+## Commands
 
-| File | Purpose |
+| Command | Does |
 |---|---|
-| `src/utils/api.ts` | API client — detects `VITE_API_URL` (prod) or `VITE_API_BASE` (dev), falls back to `http://localhost:8000`. Sends `POST /api/analyze` with file data, parses the response into typed frontend models. |
-| `src/types.ts` | All TypeScript interfaces: `SampleMedia`, `AnalysisOverlay`, `BackendAnalysisResponse`, etc. |
-| `src/data/samples.ts` | Pre-built static exhibits for demo mode (no backend needed). |
-| `src/App.tsx` | Root component — owns app state, routes upload → analysis → report flow. |
+| `npm ci` | Install the locked packages |
+| `npm run dev` | Dev server on http://localhost:3000 |
+| `npm run build` | Production build in `dist/` |
+| `npm run lint` | ESLint |
+| `npm run typecheck` | TypeScript, strict mode |
+| `npm test` | Unit tests |
+| `npm run test:e2e` | Browser tests against the real backend, forced offline |
 
----
+The browser tests start their own servers on ports 8010 and 5173, so they never use a backend you have running or its API keys. They need `uv sync` in `deepguard-ai/` and a browser: run `npx playwright install chromium` once, or set `PLAYWRIGHT_CHANNEL=chrome` to use your installed Chrome.
 
-## Setup & Run
+## Backend URL
 
-```powershell
-cd frontend
-npm install
-npm run dev          # starts on http://localhost:3000
-```
+`VITE_API_URL` is used first, then `VITE_API_BASE`, then `http://localhost:8000`. Copy `.env.example` to `.env` to change it.
 
-The dev server proxies API requests to `localhost:8000` by default. To use a different backend URL, set `VITE_API_BASE` in a `.env` file.
+## How an upload works
 
----
+1. `UploadZone` checks the file type and calls `analyze(file)` from `useInvestigation`.
+2. `analysisService` posts it to `POST /api/analyze`.
+3. `analysisMapper` turns the reply into a `MediaReport`.
+4. `InvestigationPage` shows progress, then the report or an error.
 
-## Build for Production
+`useInvestigation` is called in `App.tsx`, so an analysis survives a tab change.
 
-```powershell
-npm run build        # outputs to dist/
-npm run preview      # preview the production build locally
-```
+## States
 
----
-
-## Environment Variables
-
-| Variable | Used In | Default | Description |
-|---|---|---|---|
-| `VITE_API_BASE` | development | `http://localhost:8000` | Backend URL for `npm run dev` |
-| `VITE_API_URL` | production | — | Backend URL for production build (overrides `VITE_API_BASE`) |
-
-Create a `.env` file in the `frontend/` directory (copy from `.env.example`). The API client checks `VITE_API_URL` first, then `VITE_API_BASE`, then falls back to `localhost:8000`.
-
-```env
-VITE_API_BASE=http://localhost:8000
-```
-
----
-
-## How It Connects to the Backend
-
-1. User drops a file onto `UploadZone`
-2. `App.tsx` calls `analyzeMedia(file)` from `api.ts`
-3. `api.ts` sends a `POST /api/analyze` request with `FormData` (multipart file upload) to the backend
-4. Backend runs the full pipeline, returns a `BackendAnalysisResponse` JSON body
-5. `api.ts` transforms the response into a `SampleMedia` object (typed in `types.ts`)
-6. App renders `InteractiveViewer` (visual overlays), `ReportPane` (text report), and `LoggerPane` (pipeline log)
-
-> **Demo mode**: If no backend is running, the app can use static exhibits from `data/samples.ts` for UI development and demonstrations.
-
----
-
-## Component Overview
-
-| Component | Role |
+| State | Shown as |
 |---|---|
-| `UploadZone` | Drag-and-drop area, file type validation, upload progress |
-| `InteractiveViewer` | Canvas-based zoomable viewer, renders anomaly bounding boxes from `AnalysisOverlay[]` |
-| `ReportPane` | Verdict badge (Real/Fake/Inconclusive), confidence score, risk level, findings list, recommendations |
-| `LoggerPane` | Scrollable log of pipeline steps (fed from backend `diagnostic_images` / audit trail) |
-| `Header` | App branding, optional nav links |
-| `Footer` | Copyright, version info |
-| `SpaceBackgroundGrid` | Decorative animated grid background |
+| Nothing uploaded | Upload box only |
+| Analysing | Progress bar. It is an animation that waits at 90%; the backend reports no real progress |
+| Failed | Red message with the reason from the backend. No old report stays on screen |
+| Inconclusive, unknown or missing verdict | Amber "Inconclusive". Only an explicit `real` is ever shown as genuine |
+| Page crash | "Something went wrong" with a reload button |
 
----
+## Where to change things
 
-## Extension Points
-
-| What | How |
+| To change | Edit |
 |---|---|
-| **Add a new component** | Create `src/components/NewThing.tsx`, import in `App.tsx` |
-| **Support a new media type** | Update `api.ts` mapping and `types.ts` interfaces |
-| **Add a new demo sample** | Edit `src/data/samples.ts` — add an entry with sample URL, verdict, findings |
-| **Customize styling** | Edit `src/index.css` (Tailwind directives) or use Tailwind utility classes |
-| **Add E2E tests** | Create `tests/e2e/new-test.spec.ts` following Playwright conventions |
-| **Add new visualization** | Build on `InteractiveViewer` — add overlay types, tooltips, or heatmap layers |
+| How a verdict looks or is worded | `utils/verdictStyles.ts` |
+| The backend JSON | `types/api.ts` and `services/analysisMapper.ts` |
+| A diagnostic button | `components/evidence/diagnostics.ts` |
+| Add a page | `types/navigation.ts`, `pages/`, `App.tsx`, `Header.tsx`, `Footer.tsx` |
+
+## Upload limits
+
+JPG, PNG, WEBP and MP4, up to 100 MB. `features/upload/uploadLimits.ts` mirrors the backend, and a unit test fails if the two differ. If you change `MAX_FILE_SIZE_MB` in the backend's `.env`, change it here too: the backend does not report its limit.
+
+## Content that is not real
+
+The home page counters and the sample reports are invented, and are labelled as examples in the UI and in sample PDFs. Do not add an accuracy figure until one has been measured. The contact form is disabled because the backend has no endpoint for messages.

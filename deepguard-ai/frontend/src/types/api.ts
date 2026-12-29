@@ -1,13 +1,4 @@
-export interface AnalysisOverlay {
-  id: string;
-  type: 'landmark' | 'anomaly' | 'light_vector';
-  x: number;
-  y: number;
-  w?: number;
-  h?: number;
-  label: string;
-  description?: string;
-}
+/** The JSON returned by POST /api/analyze. Must match backend/app/api/responses.py. */
 
 export interface DiagnosticImages {
   ela?: string;
@@ -37,22 +28,6 @@ export interface FrameAnalysisEntry {
   summary: string;
 }
 
-export interface EvidenceTableEntry {
-  round: number;
-  capability: string;
-  verdict: string;
-  confidence: number;
-  analysis_summary: string;
-}
-
-export interface InvestigationTrace {
-  rounds_completed: number;
-  providers_tried: string[];
-  evidence_table: EvidenceTableEntry[];
-  reasoning_log: string[];
-  converged: boolean;
-}
-
 export interface BackendAnalysisResponse {
   verdict: string;
   confidence: number;
@@ -66,8 +41,8 @@ export interface BackendAnalysisResponse {
   recommendations: string[];
   explanation: string;
   key_indicators: string[];
-  frame_analysis?: FrameAnalysisEntry[];
-  raw_prob?: number;
+  frame_analysis?: FrameAnalysisEntry[] | null;
+  raw_prob?: number | null;
   ela: { summary: string; diff_bbox?: unknown; mean_difference?: number };
   exif: { summary: string; exif: Record<string, unknown>; editing_software: string[]; ai_generation_tools: string[] };
   hash: { sha256: string; phash: string };
@@ -83,36 +58,11 @@ export interface BackendAnalysisResponse {
     pipeline_time_seconds: number;
     fallback_triggered: boolean;
     degraded: boolean;
+    mode: string;
+    detection_available: boolean;
   };
   agent_logs: unknown[];
   request_id: string;
   report_text?: string;
   report_markdown?: string;
-  investigation_trace?: InvestigationTrace;
-}
-
-export interface SampleMedia {
-  id: string;
-  title: string;
-  type: 'image' | 'video';
-  mimeType?: string;
-  class: 'Real' | 'Fake' | 'Inconclusive';
-  confidence: number;
-  risk: 'Low' | 'Medium' | 'High';
-  findings: string[];
-  explanation: string;
-  checkCirculating: string;
-  url: string;
-  category: string;
-  overlays: AnalysisOverlay[];
-  diagnosticImages?: DiagnosticImages;
-  rawResponse?: BackendAnalysisResponse;
-}
-
-export interface ForensicLog {
-  id: string;
-  timestamp: string;
-  message: string;
-  status: 'info' | 'success' | 'warning' | 'error';
-  delay: number;
 }

@@ -1,49 +1,31 @@
-import { SampleMedia, AnalysisOverlay, BackendAnalysisResponse } from '../types';
-import { classifyVerdict, safeConfidence } from './verdict';
+import type { BackendAnalysisResponse } from '../types/api';
+import type { AnalysisOverlay, MediaReport } from '../types/media';
+import { classifyVerdict, safeConfidence } from '../utils/verdict';
 
-const API_BASE = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE || 'http://localhost:8000';
-
-export async function analyzeMedia(file: File): Promise<SampleMedia> {
-  const formData = new FormData();
-  formData.append('file', file);
-
-  const response = await fetch(`${API_BASE}/api/analyze`, {
-    method: 'POST',
-    body: formData,
-  });
-
-  if (!response.ok) {
-    throw new Error(`Backend error: ${response.statusText}`);
-  }
-
-  const data: BackendAnalysisResponse = await response.json();
-
-  const url = URL.createObjectURL(file);
-  const mimeType = file.type;
-  const type = mimeType.startsWith('video/') ? 'video' : 'image';
-
+/** Turn a backend response into the report the UI shows. `url` is the local preview. */
+export function toMediaReport(data: BackendAnalysisResponse, file: File, url: string): MediaReport {
   const { suspectClass, risk, category, recognised } = classifyVerdict(data.verdict);
 
   const findings: string[] = [];
 
   if (Array.isArray(data.forensic_observations) && data.forensic_observations.length > 0) {
-    data.forensic_observations.forEach((obs: string) => findings.push(obs));
+    data.forensic_observations.forEach((obs) => findings.push(obs));
   }
   if (Array.isArray(data.visual_observations) && data.visual_observations.length > 0) {
-    data.visual_observations.forEach((obs: string) => findings.push(`[Visual] ${obs}`));
+    data.visual_observations.forEach((obs) => findings.push(`[Visual] ${obs}`));
   }
   if (Array.isArray(data.supporting_evidence) && data.supporting_evidence.length > 0) {
-    data.supporting_evidence.forEach((ev: string) => findings.push(`[Supporting] ${ev}`));
+    data.supporting_evidence.forEach((ev) => findings.push(`[Supporting] ${ev}`));
   }
   if (Array.isArray(data.conflicting_evidence) && data.conflicting_evidence.length > 0) {
-    data.conflicting_evidence.forEach((ev: string) => findings.push(`[Conflict] ${ev}`));
+    data.conflicting_evidence.forEach((ev) => findings.push(`[Conflict] ${ev}`));
   }
   if (data.limitations) {
     findings.push(`[Limitation] ${data.limitations}`);
   }
 
   if (findings.length === 0 && Array.isArray(data.key_indicators)) {
-    data.key_indicators.forEach((k: string) => findings.push(k));
+    data.key_indicators.forEach((k) => findings.push(k));
   }
 
   if (findings.length === 0) {
@@ -57,7 +39,7 @@ export async function analyzeMedia(file: File): Promise<SampleMedia> {
 
   const overlays: AnalysisOverlay[] = [];
   if (Array.isArray(data.anomaly_regions)) {
-    data.anomaly_regions.forEach((region: any, idx: number) => {
+    data.anomaly_regions.forEach((region, idx) => {
       overlays.push({
         id: `anomaly-${idx}`,
         type: 'anomaly',
@@ -65,10 +47,10 @@ export async function analyzeMedia(file: File): Promise<SampleMedia> {
         y: region.y,
         w: region.w,
         h: region.h,
-        label: region.label || 'Anomaly Region',
+        label: region.label || 'Highlighted Area',
         description: region.source
-          ? `Detected via ${region.source} (intensity: ${region.intensity || 'N/A'})`
-          : 'Forensic anomaly region',
+          ? `Highest ${region.source} values in this image (average ${region.intensity || 'N/A'}). Nearly every image has such an area, so it is not evidence of manipulation.`
+          : 'Area with the highest measured values. It is not evidence of manipulation.',
       });
     });
   }
@@ -83,8 +65,7 @@ export async function analyzeMedia(file: File): Promise<SampleMedia> {
   return {
     id: `deepguard-${Date.now()}`,
     title: file.name,
-    type,
-    mimeType,
+    type: file.type.startsWith('video/') ? 'video' : 'image',
     class: suspectClass,
     confidence: recognised ? safeConfidence(data.confidence) : 0,
     risk,
@@ -92,9 +73,9 @@ export async function analyzeMedia(file: File): Promise<SampleMedia> {
     explanation: data.analysis_summary || data.explanation || 'Forensic analysis completed.',
     checkCirculating: recommendations,
     url,
+    sha256: data.hash?.sha256 || undefined,
     category,
     overlays,
     diagnosticImages: data.diagnostic_images,
-    rawResponse: data,
   };
 }
