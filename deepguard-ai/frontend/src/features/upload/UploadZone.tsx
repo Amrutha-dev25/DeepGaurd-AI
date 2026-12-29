@@ -3,21 +3,23 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useRef, useState } from 'react';
-import { Upload, Link as LinkIcon, AlertTriangle } from 'lucide-react';
+import { useRef, useState } from 'react';
+import type { ChangeEvent, DragEvent } from 'react';
+import { Upload, Link as LinkIcon } from 'lucide-react';
+import AlertMessage from '../../components/common/AlertMessage';
+import { ACCEPTED_MIME_TYPES, findUploadProblem, LIMITS_TEXT } from './uploadLimits';
 
 interface UploadZoneProps {
-  onFileSelect: (file: File | { url: string; type: 'image' | 'video'; name: string }) => void;
+  onFileSelect: (file: File) => void;
   isLoading: boolean;
 }
 
 export default function UploadZone({ onFileSelect, isLoading }: UploadZoneProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragActive, setIsDragActive] = useState(false);
-  const [urlInput, setUrlInput] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
-  const handleDrag = (e: React.DragEvent) => {
+  const handleDrag = (e: DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
     if (e.type === 'dragenter' || e.type === 'dragover') {
@@ -28,18 +30,13 @@ export default function UploadZone({ onFileSelect, isLoading }: UploadZoneProps)
   };
 
   const processFile = (file: File) => {
-    setErrorMsg('');
-    const isImage = file.type.startsWith('image/');
-    const isVideo = file.type.startsWith('video/');
-
-    if (!isImage && !isVideo) {
-      setErrorMsg('Unsupported file format. Please upload an image (PNG, JPG, WEBP) or a video (MP4, WEBM).');
-      return;
-    }
+    const problem = findUploadProblem(file);
+    setErrorMsg(problem ?? '');
+    if (problem) return;
     onFileSelect(file);
   };
 
-  const handleDrop = (e: React.DragEvent) => {
+  const handleDrop = (e: DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
     setIsDragActive(false);
@@ -49,27 +46,12 @@ export default function UploadZone({ onFileSelect, isLoading }: UploadZoneProps)
     }
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       processFile(e.target.files[0]);
     }
-  };
-
-  const handleUrlSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMsg('');
-    if (!urlInput.trim()) return;
-
-    const trimmedUrl = urlInput.trim();
-    const extension = trimmedUrl.split('?')[0].split('.').pop()?.toLowerCase();
-    const isVideo = extension ? ['mp4', 'webm', 'ogg', 'mov'].includes(extension) : false;
-
-    onFileSelect({
-      url: trimmedUrl,
-      type: isVideo ? 'video' : 'image',
-      name: trimmedUrl.split('/').pop() || 'Remote Asset'
-    });
-    setUrlInput('');
+    // Lets the same file be chosen again, for example after a failed analysis.
+    e.target.value = '';
   };
 
   return (
@@ -99,7 +81,7 @@ export default function UploadZone({ onFileSelect, isLoading }: UploadZoneProps)
         <input
           ref={fileInputRef}
           type="file"
-          accept="image/*,video/*"
+          accept={ACCEPTED_MIME_TYPES.join(',')}
           className="hidden"
           onChange={handleFileChange}
           disabled={isLoading}
@@ -113,7 +95,7 @@ export default function UploadZone({ onFileSelect, isLoading }: UploadZoneProps)
           Drag and drop media here, or <span className="text-cyan-400 hover:underline">browse files</span>
         </p>
         <p className="text-xs text-gray-500 mt-1">
-          Supports JPG, PNG, WEBP, MP4, WEBM (up to 50MB)
+          {LIMITS_TEXT}
         </p>
       </div>
 
@@ -122,37 +104,31 @@ export default function UploadZone({ onFileSelect, isLoading }: UploadZoneProps)
           <div className="w-full border-t border-gray-900"></div>
         </div>
         <span className="relative px-3 bg-gray-950 text-xs text-gray-500 uppercase tracking-widest font-mono">
-          Or analyze via Link
+          URL analysis not supported
         </span>
       </div>
 
-      <form onSubmit={handleUrlSubmit} className="flex gap-2">
+      <div className="flex gap-2">
         <div className="relative flex-grow">
           <LinkIcon className="absolute left-3 top-3 w-4 h-4 text-gray-500" />
           <input
             type="url"
-            value={urlInput}
-            onChange={(e) => setUrlInput(e.target.value)}
-            placeholder="Paste public image or video URL..."
+            aria-label="Media URL (not supported)"
+            placeholder="URL analysis is not currently supported"
             className="w-full pl-9 pr-3 py-2.5 text-xs bg-gray-900 rounded-xl border border-gray-805 text-white placeholder-gray-600 focus:outline-none focus:border-cyan-505 focus:ring-1 focus:ring-cyan-500 transition-all duration-300"
-            disabled={isLoading}
+            disabled
           />
         </div>
         <button
-          type="submit"
+          type="button"
           className="px-5 py-2.5 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl text-xs font-bold uppercase transition duration-200 shadow-lg disabled:opacity-40"
-          disabled={isLoading || !urlInput.trim()}
+          disabled
         >
           Submit
         </button>
-      </form>
+      </div>
 
-      {errorMsg && (
-        <div className="mt-3 flex items-start gap-2.5 p-3 rounded-xl bg-rose-950/20 border border-rose-900/45 text-rose-400 text-xs">
-          <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-          <span>{errorMsg}</span>
-        </div>
-      )}
+      {errorMsg && <AlertMessage message={errorMsg} />}
     </div>
   );
 }

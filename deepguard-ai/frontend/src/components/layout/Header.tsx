@@ -3,12 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
 import { Shield, Home, Eye, ExternalLink, Mail, Circle } from 'lucide-react';
+import type { TabId } from '../../types/navigation';
 
 interface HeaderProps {
-  activeTab: 'home' | 'samples' | 'test' | 'contact';
-  setActiveTab: (tab: 'home' | 'samples' | 'test' | 'contact') => void;
+  activeTab: TabId;
+  setActiveTab: (tab: TabId) => void;
 }
 
 export default function Header({ activeTab, setActiveTab }: HeaderProps) {
@@ -37,11 +37,11 @@ export default function Header({ activeTab, setActiveTab }: HeaderProps) {
               </h1>
               <span className="flex items-center gap-1 text-[9px] font-mono bg-emerald-950/80 text-emerald-400 border border-emerald-900 px-1.5 py-0.5 rounded-full">
                 <Circle className="w-1.5 h-1.5 fill-emerald-400 animate-ping" />
-                SECURE NODE
+                PROTOTYPE
               </span>
             </div>
             <p className="text-[10px] text-gray-500 font-mono tracking-wide">
-              DEEP REGISTRY AUTHENTICATOR
+              IMAGE AND VIDEO ANALYSIS
             </p>
           </div>
         </div>

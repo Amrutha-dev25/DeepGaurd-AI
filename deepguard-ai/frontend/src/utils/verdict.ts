@@ -1,14 +1,14 @@
-import type { SampleMedia } from '../types';
+import type { MediaReport } from '../types/media';
 
 interface VerdictDisplay {
-  suspectClass: SampleMedia['class'];
-  risk: SampleMedia['risk'];
+  suspectClass: MediaReport['class'];
+  risk: MediaReport['risk'];
   category: string;
   recognised: boolean;
 }
 
 const DISPLAY: Record<string, VerdictDisplay> = {
-  real: { suspectClass: 'Real', risk: 'Low', category: 'Authentic Record', recognised: true },
+  real: { suspectClass: 'Real', risk: 'Low', category: 'No Manipulation Detected', recognised: true },
   fake: { suspectClass: 'Fake', risk: 'High', category: 'Suspected Manipulation', recognised: true },
   inconclusive: { suspectClass: 'Inconclusive', risk: 'Medium', category: 'Inconclusive Result', recognised: true },
   error: { suspectClass: 'Inconclusive', risk: 'Medium', category: 'Analysis Error', recognised: true },
