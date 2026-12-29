@@ -8,8 +8,10 @@ To use real keys on purpose: set RUN_LIVE_TESTS=1.
 """
 
 import os
+from pathlib import Path
 
 import pytest
+from PIL import Image
 
 LIVE = os.environ.get("RUN_LIVE_TESTS") == "1"
 
@@ -24,22 +26,28 @@ if not LIVE:
     ):
         os.environ[_name] = ""
 
-# Manual API experiments, not tests: no assertions, and they open fixed D:/ paths
-# when imported, which breaks collection on any other machine.
-collect_ignore = [
-    "test_11b_final.py",
-    "test_adk_format.py",
-    "test_nim_response.py",
-    "test_real_image.py",
-    "test_response_format_real.py",
-    "test_system_vs_user.py",
-    "test_user_instruction.py",
-]
-
 
 @pytest.fixture(autouse=True)
 def _isolated_audit_log(tmp_path, monkeypatch):
     """Keep test runs out of the real audit log."""
-    from app.services import audit_service
+    from app.reporting import audit_service
 
     monkeypatch.setattr(audit_service, "_log_dir", lambda: tmp_path)
+
+
+@pytest.fixture
+def jpg(tmp_path) -> Path:
+    path = tmp_path / "sample.jpg"
+    Image.effect_noise((200, 200), 40).convert("RGB").save(path, quality=90)
+    return path
+
+
+@pytest.fixture
+def online(monkeypatch):
+    """Allow provider calls in this test, with no keys until the test sets them."""
+    from app.core.config import settings
+    from app.llm import provider_factory as pf
+
+    monkeypatch.setattr(settings, "offline_mode", False)
+    monkeypatch.setattr(pf, "_nvidia_key", "")
+    return lambda **values: [monkeypatch.setattr(settings, k, v) for k, v in values.items()]

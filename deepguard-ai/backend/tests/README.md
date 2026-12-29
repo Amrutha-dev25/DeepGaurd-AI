@@ -1,59 +1,50 @@
-# `tests/` — Backend Test Suite
-
-Unit tests, integration tests, and evaluation infrastructure for DeepGuard AI.
-
-## Layout
+# Backend tests
 
 ```
 tests/
-├── __init__.py
-├── test_pipeline.py             # 47 unit tests (forensics, guardrails, agents, config, services)
-├── test_sightengine_parser.py   # 7 parser schema tests (Sightengine response parsing)
-├── gen_test_image.py            # Test image generator utility
-├── test_diag.png                # Generated test image
-├── test_video.mp4               # Test video sample
-├── e2e/                         # Live-API tests (requires real API keys)
-│   ├── conftest.py
-│   ├── test_real_image_api.py
-│   └── test_real_video_api.py
-├── e2e_verify_all.py            # Offline pipeline verification (no API calls)
-├── run_e2e_tests.ps1            # PowerShell E2E test runner
-├── eval/                        # Evaluation suite
-│   ├── run_evaluation.py        # Walk eval_dataset, POST each file, compare verdicts
-│   ├── run_with_server.py       # Test utility for starting server + running tests
-│   ├── verify_steps.py          # Step-by-step verification
-│   └── verify_results.json      # Expected results fixture
-└── test_*.py                    # Various unit/integration tests
+├── conftest.py            Blanks API keys, isolates the audit log, shared fixtures
+├── unit/
+│   ├── test_components.py            Tools, guardrails, agents, reports, settings
+│   ├── test_config_and_providers.py  Keys, modes, model names
+│   ├── test_sightengine_parser.py    Sightengine reply formats
+│   ├── test_json_output.py           Reading JSON from model replies
+│   └── test_architecture.py          Imports, layers, cycles, routes, file locations
+├── integration/
+│   ├── test_pipeline.py              Whole pipeline without keys
+│   ├── test_verdict.py               Verdict regression tests
+│   ├── test_failures_and_startup.py  Failing providers, startup, API
+│   └── e2e/                          Starts a local server and uploads files
+├── live/                  Never collected by pytest: needs keys or a running server
+│   ├── eval/              run_evaluation.py and helpers
+│   └── manual/            Old API experiments with fixed D:/ paths
+├── test_diag.png          Fixtures. They stay here because scripts in live/manual/
+└── test_video.mp4         and frontend/_browser_test.mjs use these exact paths
 ```
 
-## Running Tests
+## Running
 
 ```bash
+# From backend/ or deepguard-ai/
+uv run pytest
+
 # From backend/
-uv run pytest tests/ -v                        # All unit tests
-uv run pytest tests/test_pipeline.py -v        # Pipeline tests only
-uv run pytest tests/test_sightengine_parser.py -v  # Parser tests only
-uv run pytest tests/e2e/ -v                    # E2E tests (requires .env keys)
+uv run pytest tests/unit
+uv run pytest tests/integration/test_verdict.py
 ```
 
-## Evaluation Suite
+Tests run offline. Setting `RUN_LIVE_TESTS=1` lets the pipeline and `e2e/` tests use the keys in `.env`, which spends API quota. Passing offline tests say nothing about detection accuracy.
 
-The `eval/` subdirectory contains tools for running the full evaluation dataset:
+## Evaluation
+
+Needs a running backend. A real run uses paid API calls.
 
 ```bash
-# Dry run (list files without API calls)
-uv run python tests/eval/run_evaluation.py --dry-run
-
-# Full evaluation (requires running backend)
-uv run python tests/eval/run_evaluation.py --url http://localhost:8000
+uv run python tests/live/eval/run_evaluation.py --dry-run
+uv run python tests/live/eval/run_evaluation.py --url http://localhost:8000
 ```
 
-See [`eval_dataset/README.md`](../eval_dataset/README.md) for dataset details.
+See [`eval_dataset/README.md`](../../eval_dataset/README.md).
 
-## Writing Tests
+## Patching in tests
 
-- Place unit tests at `tests/test_*.py`
-- Place integration tests in `tests/integration/`
-- Place E2E tests in `tests/e2e/`
-- Use pytest fixtures from `tests/e2e/conftest.py` for live-server tests
-- Test data lives in `tests/` directory (test_diag.png, test_video.mp4)
+Patch a name where it is used, not where it is defined. For example, the supervisor loop calls `app.investigator.analysis.run_agent_safe`.
