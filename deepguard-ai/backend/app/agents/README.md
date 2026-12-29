@@ -40,25 +40,23 @@ investigation loop: one classifies, one analyzes, one supervises, one reports.
 
 ### analysis_agent.py
 
-1. Receives the preprocessed image + forensic context (ELA, EXIF, noise, FFT, etc.) +
-   Sightengine API result
-2. Runs the LLM with the `PRIMARY_INSTRUCTION` prompt (contains forensic reference ranges)
-3. The LLM weighs all evidence: ELA anomalies, noise inconsistency, metadata red flags,
-   Sightengine probabilities
-4. Produces a final verdict (`real` / `fake` / `inconclusive`) with a confidence score
+1. Receives the image and file metadata. It is not shown the Sightengine result or
+   the ELA, FFT and noise measurements
+2. Runs the LLM with the `PRIMARY_INSTRUCTION` prompt
+3. Returns one opinion (`real` / `fake` / `inconclusive`). The final verdict and its
+   confidence are decided in `app/verdict.py`
 
 ### supervisor_agent.py
 
-1. Called from `runner.py` after Analysis Agent returns a verdict and the evidence
-   sufficiency gate determines the case needs investigation
-2. Receives an evidence table (verdicts from all consulted providers), forensic context
-   (ELA, FFT, noise, DCT, wavelets, edge intensity, metadata), and the list of unused
-   capabilities
+1. Called from `runner.py` when Sightengine gives no result or scores below 0.8
+2. Receives an evidence table (verdicts from all consulted providers), file metadata,
+   and the list of unused capabilities
 3. Answers three questions in fixed order: what is unresolved, what evidence would help,
    does any untried capability provide it?
 4. Outputs `{"action": "CONCLUDE"|"GET_SECOND_OPINION"|"INCONCLUSIVE_STOP", "capability": ..., "reasoning": ...}`
 5. If GET_SECOND_OPINION, runner.py routes to the provider mapped to the requested
-   capability and re-enters the evidence sufficiency gate for another round (max 2)
+   capability and starts another round (max 3)
+6. Decides only when to stop. It cannot choose or change the verdict
 
 ### report_agent.py
 

@@ -27,6 +27,8 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types as genai_types
 
+# LiteLLM otherwise loads any .env it finds into os.environ when imported.
+os.environ.setdefault("LITELLM_MODE", "PRODUCTION")
 try:
     import litellm
     litellm.suppress_debug_info = True
@@ -34,6 +36,14 @@ try:
 except ImportError:
     pass
 
+from app.agents.provider_factory import (
+    model_problem,
+    model_usable,
+    provider_of,
+    runtime_status,
+    sightengine_usable,
+    vision_fallback_usable,
+)
 from app.agents.supervisor_agent import (
     CAPABILITY_MAP,
     CAPABILITY_TO_AGENT_KEY,
@@ -51,6 +61,14 @@ from app.preprocessing.video_pipeline import run_video_pipeline
 from app.services.audit_service import write_entry
 from app.services.report_service import build_report_json, format_report_markdown
 from app.tools.forensics import collect_forensic_context
+from app.verdict import (
+    DETECTOR,
+    agreement,
+    decide_verdict,
+    needs_another_source,
+    parse_opinion,
+    sanitize_result,
+)
 
 logger = logging.getLogger(__name__)
 _RUNNER_FILE = os.path.abspath(__file__)
@@ -104,7 +122,6 @@ def _deterministic_routing(mime_type: str, pipeline_type: str) -> dict[str, Any]
 
 
 _ROUTER_REQUIRED_KEYS: set[str] = {"file_type"}
-_ANALYSIS_REQUIRED_KEYS: set[str] = {"verdict"}
 
 
 def _router_json_valid(parsed: dict[str, Any] | None) -> bool:
@@ -116,13 +133,6 @@ def _router_json_valid(parsed: dict[str, Any] | None) -> bool:
     if parsed is None:
         return False
     return _ROUTER_REQUIRED_KEYS.issubset(parsed.keys())
-
-
-def _analysis_json_valid(parsed: dict[str, Any] | None) -> bool:
-    """Check that parsed analysis JSON has the minimum required keys."""
-    if parsed is None:
-        return False
-    return _ANALYSIS_REQUIRED_KEYS.issubset(parsed.keys())
 
 
 # ── Robust isolated agent runner ──────────────────────────────────────
@@ -287,6 +297,7 @@ async def _analyze_frames_sightengine(
     frame_details: list[dict] = []
     max_raw_prob = 0.0
     worst_frame_idx = -1
+    scored = 0
 
     for i, (frame_bytes, result) in enumerate(zip(frames, raw_results)):
         if isinstance(result, Exception):
@@ -295,11 +306,21 @@ async def _analyze_frames_sightengine(
                 "frame_index": i,
                 "verdict": "error",
                 "confidence": 0.0,
-                "raw_prob": 0.5,
+                "raw_prob": None,
                 "summary": f"Error: {result}",
             })
             continue
-        raw_prob = result.get("raw_prob", 0.5)
+        if result.get("verdict") == "error" or result.get("raw_prob") is None:
+            frame_details.append({
+                "frame_index": i,
+                "verdict": "error",
+                "confidence": 0.0,
+                "raw_prob": None,
+                "summary": f"Error: {result.get('error', 'no score returned')}",
+            })
+            continue
+        scored += 1
+        raw_prob = result["raw_prob"]
         frame_details.append({
             "frame_index": i,
             "verdict": result.get("verdict", "error"),
@@ -314,11 +335,15 @@ async def _analyze_frames_sightengine(
             max_raw_prob = raw_prob
             worst_frame_idx = i
 
-    # Worst-first decision logic
+    if scored == 0:
+        return {"verdict": "error", "confidence": 0.0, "error": "No video frame could be scored"}
+
+    # Worst-first decision logic. A failed frame might be the fake one, so
+    # "real" needs a score for every frame.
     if max_raw_prob >= _SIGHTENGINE_FAKE_THRESHOLD:
         verdict = "fake"
         confidence = max_raw_prob
-    elif max_raw_prob <= _SIGHTENGINE_REAL_THRESHOLD:
+    elif max_raw_prob <= _SIGHTENGINE_REAL_THRESHOLD and scored == len(frames):
         verdict = "real"
         confidence = 1.0 - max_raw_prob
     else:
@@ -342,13 +367,13 @@ async def _analyze_frames_sightengine(
         "raw_prob": round(max_raw_prob, 4),
         "frame_analysis": frame_details,
         "analysis_summary": (
-            f"Analyzed {len(frames)} video frames. "
+            f"Analyzed {scored} of {len(frames)} video frames. "
             f"Worst-frame AI probability: {max_raw_prob:.0%}. "
             f"Overall: {verdict.upper()} (conf={confidence:.0%})."
         ),
         "visual_observations": [],
         "forensic_observations": [
-            f"Multi-frame analysis: {len(frames)} frames analyzed",
+            f"Multi-frame analysis: {scored} of {len(frames)} frames analyzed",
             f"Worst frame: frame {worst_frame_idx} (raw_prob={max_raw_prob:.4f})",
             *frame_lines,
         ],
@@ -379,15 +404,27 @@ async def _run_agent_safe(
 ) -> tuple[str, bool]:
     """Run an agent with safe error handling. Never raises.
 
+    Providers that cannot work (offline mode, no key, bad model name) are
+    skipped without a network call, and each call is limited to `timeout` seconds.
+
     Returns:
         (result_text, succeeded)
     """
+    problem = model_problem(agent.model)
+    if problem:
+        logger.info("Skipping '%s': %s", agent.name, problem)
+        return "", False
     for attempt in range(1 + max_retries_on_rate_limit):
         try:
-            result: AgentResult = await _run_agent_isolated(
-                agent, text, image_bytes, mime_type, timeout,
+            result: AgentResult = await asyncio.wait_for(
+                _run_agent_isolated(agent, text, image_bytes, mime_type, timeout),
+                timeout=timeout,
             )
             return result.text, result.success
+        except asyncio.TimeoutError:
+            logger.warning("Provider '%s' timed out after %ss. Continuing to next fallback.",
+                           agent.name, timeout)
+            return "", False
         except RateLimitError:
             if attempt < max_retries_on_rate_limit:
                 logger.info("Rate limited, retry %d/%d", attempt + 1, max_retries_on_rate_limit)
@@ -638,192 +675,28 @@ def _extract_key_frames(file_path: str, num_frames: int = 5) -> list[bytes]:
     return frames
 
 
-# ── Metric reliability caveats ────────────────────────────────────────
+# ── Format file metadata for model consumption ─────────────────────────
 
-_VIDEO_METRICS_AFFECTED = {"noise_variance", "fft_high_freq_ratio", "jpeg_block_boundary"}
-_HIGH_RES_THRESHOLD = 3000  # pixels on longest side
-
-
-def _metric_caveat(metric_name: str, file_type: str, max_dim: int | None = None) -> str | None:
-    """Returns a labeled reliability caveat for a metric, or None if none applies.
-
-    Facts only — does not decide anything for the model. Passes the
-    fact-vs-decision test from the supervisor spec.
-    """
-    if file_type == "video" and metric_name in _VIDEO_METRICS_AFFECTED:
-        return "reduced reliability — video frame recompression artifacts, not necessarily manipulation"
-    if max_dim and max_dim > _HIGH_RES_THRESHOLD and metric_name in _VIDEO_METRICS_AFFECTED:
-        return "reduced reliability — reference ranges calibrated at lower resolution; high-resolution image alters noise/FFT/block statistics independently"
-    return None
-
-
-# ── Format forensic evidence for model consumption ──────────────────────
-
-def _format_forensic_evidence(
+def _format_metadata_evidence(
     forensic_context: dict[str, Any],
     preprocessing: dict[str, Any],
-    file_type: str = "image",
-    max_dim: int | None = None,
 ) -> str:
-    """Convert raw forensic/preprocessing JSON into structured evidence text."""
-    lines: list[str] = []
-    lines.append("=== FORENSIC EVIDENCE ===\n")
+    """Metadata facts only.
 
-    # ── ELA ──────────────────────────────────────────────────────────
-    ela = forensic_context.get("ela", {})
-    if ela.get("mean_difference") is not None:
-        lines.append(f"ELA MEAN DIFFERENCE: {ela['mean_difference']:.4f}")
-        lines.append(f"ELA SUMMARY: {ela.get('summary', 'N/A')}")
-    else:
-        lines.append("ELA MEAN DIFFERENCE: unavailable — computation failed or not applicable")
-    pp_ela = preprocessing.get("ela_score")
-    if pp_ela is not None:
-        lines.append(f"ELA SCORE (pipeline): {pp_ela:.4f}")
-    else:
-        lines.append("ELA SCORE (pipeline): unavailable")
-    lines.append("")
-
-    # ── FFT ──────────────────────────────────────────────────────────
-    fft = forensic_context.get("fft", {})
-    fft_val = fft.get("high_freq_ratio")
-    if fft_val is not None:
-        caveat = _metric_caveat("fft_high_freq_ratio", file_type, max_dim)
-        tag = f" [{caveat}]" if caveat else ""
-        lines.append(f"FFT HIGH-FREQUENCY RATIO: {fft_val:.4f}{tag}")
-        lines.append(f"FFT EVIDENCE: {fft.get('evidence', 'N/A')}")
-    else:
-        lines.append("FFT HIGH-FREQUENCY RATIO: unavailable")
-    pp_fft = preprocessing.get("fft_mean")
-    if pp_fft is not None:
-        lines.append(f"FFT MEAN (pipeline): {pp_fft:.2f}")
-    lines.append("")
-
-    # ── DCT ──────────────────────────────────────────────────────────
-    pp_dct = preprocessing.get("dct_mean")
-    if pp_dct is not None:
-        lines.append(f"DCT COEFFICIENT MEAN: {pp_dct:.4f}")
-    else:
-        lines.append("DCT COEFFICIENT MEAN: unavailable — computation failed or not applicable")
-    lines.append("")
-
-    # ── Wavelet ──────────────────────────────────────────────────────
-    wavelet = preprocessing.get("wavelet", {})
-    has_wavelet = any(wavelet.get(b) is not None for b in ("LL", "LH", "HL", "HH"))
-    if has_wavelet:
-        lines.append("WAVELET ENERGY (Haar decomposition):")
-        for band in ("LL", "LH", "HL", "HH"):
-            val = wavelet.get(band)
-            if val is not None:
-                lines.append(f"  {band}: {val:.4f}")
-    else:
-        lines.append("WAVELET ENERGY: unavailable — computation failed or not applicable")
-    lines.append("")
-
-    # ── Noise ────────────────────────────────────────────────────────
-    noise = forensic_context.get("noise", {})
-    noise_val = noise.get("noise_variance")
-    if noise_val is not None:
-        caveat = _metric_caveat("noise_variance", file_type, max_dim)
-        tag = f" [{caveat}]" if caveat else ""
-        lines.append(f"NOISE VARIANCE (Laplacian): {noise_val:.2f}{tag}")
-        lines.append(f"NOISE EVIDENCE: {noise.get('evidence', 'N/A')}")
-    else:
-        lines.append("NOISE VARIANCE: unavailable")
-    lines.append("")
-
-    # ── JPEG / Compression ───────────────────────────────────────────
-    jpeg = forensic_context.get("jpeg_artifacts", {})
-    jpeg_val = jpeg.get("block_boundary_ratio")
-    if jpeg_val is not None:
-        caveat = _metric_caveat("jpeg_block_boundary", file_type, max_dim)
-        tag = f" [{caveat}]" if caveat else ""
-        lines.append(f"JPEG BLOCK-BOUNDARY RATIO: {jpeg_val}{tag}")
-        lines.append(f"JPEG SUMMARY: {jpeg.get('summary', 'N/A')}")
-    else:
-        lines.append("JPEG BLOCK-BOUNDARY RATIO: unavailable")
-    comp = forensic_context.get("compression", {})
-    if comp.get("estimated_quality") is not None:
-        lines.append(f"COMPRESSION ESTIMATED QUALITY: {comp['estimated_quality']}%")
-        lines.append(f"COMPRESSION EVIDENCE: {comp.get('evidence', 'N/A')}")
-    else:
-        lines.append("COMPRESSION ESTIMATED QUALITY: unavailable")
-    lines.append("")
-
-    # ── Clone Detection ──────────────────────────────────────────────
-    clones = forensic_context.get("clones", {})
-    if clones:
-        lines.append(f"CLONE DETECTION: {clones.get('summary', clones.get('evidence', 'N/A'))}")
-    else:
-        lines.append("CLONE DETECTION: unavailable")
-    lines.append("")
-
-    # ── Edge / Structural ────────────────────────────────────────────
-    edges = preprocessing.get("edge_intensity", {})
-    has_edges = any(edges.get(k) is not None for k in ("canny", "sobel", "laplacian"))
-    if has_edges:
-        lines.append("EDGE INTENSITY:")
-        for k in ("canny", "sobel", "laplacian"):
-            val = edges.get(k)
-            if val is not None:
-                lines.append(f"  {k.upper()}: {val:.4f}")
-    else:
-        lines.append("EDGE INTENSITY: unavailable — computation failed or not applicable")
-    lines.append("")
-
-    # ── Face Detection ───────────────────────────────────────────────
-    faces = forensic_context.get("faces", {})
-    if faces.get("face_count") is not None:
-        lines.append(f"FACE DETECTION: {faces['face_count']} face(s) detected")
-        lines.append(f"FACE EVIDENCE: {faces.get('evidence', 'N/A')}")
-    else:
-        lines.append("FACE DETECTION: unavailable")
-    lines.append("")
-
-    # ── Metadata / EXIF ──────────────────────────────────────────────
-    exif = forensic_context.get("exif", {})
-    if exif:
-        lines.append("EXIF / METADATA:")
-        if exif.get("tag_count") is not None:
-            lines.append(f"  Tag count: {exif['tag_count']}")
-        if exif.get("summary"):
-            lines.append(f"  Summary: {exif['summary']}")
-        editor = exif.get("editing_software", [])
-        if editor:
-            lines.append(f"  Editing software detected: {', '.join(editor)}")
-        ai_tools = exif.get("ai_generation_tools", [])
-        if ai_tools:
-            lines.append(f"  AI generation tools detected: {', '.join(ai_tools)}")
-    else:
-        lines.append("EXIF / METADATA: unavailable")
-    pp_meta = preprocessing.get("metadata", {})
-    if pp_meta:
-        if pp_meta.get("camera"):
-            lines.append(f"  Camera: {pp_meta['camera']}")
-        if pp_meta.get("software"):
-            lines.append(f"  Software: {pp_meta['software']}")
-        if pp_meta.get("gps_present"):
-            lines.append(f"  GPS data present: yes")
-        if pp_meta.get("creation_time"):
-            lines.append(f"  Creation time: {pp_meta['creation_time']}")
-    lines.append("")
-
-    # ── Hashes ───────────────────────────────────────────────────────
-    h = forensic_context.get("hash", {})
-    if h.get("sha256"):
-        lines.append(f"SHA-256: {h['sha256']}")
-    if h.get("phash"):
-        lines.append(f"pHash: {h['phash']}")
-    lines.append("")
-
-    # ── Temporal / Frame info ────────────────────────────────────────
-    frames_info = forensic_context.get("frames", {})
-    if frames_info:
-        lines.append(f"FRAME ANALYSIS: {frames_info.get('evidence', 'N/A')}")
-    else:
-        lines.append("FRAME ANALYSIS: unavailable")
-    lines.append("")
-
-    return "\n".join(lines)
+    ELA, FFT, noise and similar measurements are shown to the user but not given
+    to the models: no validated range says which values indicate manipulation.
+    """
+    exif = forensic_context.get("exif") or {}
+    lines = ["=== FILE METADATA ===", f"EXIF tags: {exif.get('tag_count', 'unavailable')}"]
+    if exif.get("editing_software"):
+        lines.append(f"Editing software named: {', '.join(exif['editing_software'])}")
+    if exif.get("ai_generation_tools"):
+        lines.append(f"AI generation tools named: {', '.join(exif['ai_generation_tools'])}")
+    metadata = preprocessing.get("metadata") or {}
+    for key in ("camera", "software", "creation_time"):
+        if metadata.get(key):
+            lines.append(f"{key.replace('_', ' ').capitalize()}: {metadata[key]}")
+    return "\n".join(lines) + "\n"
 
 
 # ── Build agents ──────────────────────────────────────────────────────
@@ -866,14 +739,14 @@ def _build_pipeline_agents() -> tuple[
     rpfb3 = create_report_fallback3_agent()
     logger.info("Router Primary: created")
     logger.info("Router FB1 (NVIDIA Omni): created")
-    logger.info("Router FB2 (NVIDIA Nano): created")
+    logger.info("Router FB2 (NVIDIA Super VL): created")
     logger.info("Router FB3 (Gemini): created")
     logger.info("Analysis Agent (NVIDIA Omni): created")
-    logger.info("Analysis FB1 (NVIDIA Nano): created")
+    logger.info("Analysis FB1 (NVIDIA Super VL): created")
     logger.info("Analysis FB2 (Gemini): created")
     logger.info("Report Primary: created")
     logger.info("Report FB1 (NVIDIA Omni): created")
-    logger.info("Report FB2 (NVIDIA Nano): created")
+    logger.info("Report FB2 (NVIDIA Super VL): created")
     logger.info("Report FB3 (Gemini): created")
     return (rtr, rfb1, rfb2, rfb3, ana, afb1, afb2, rep, rpfb1, rpfb2, rpfb3)
 
@@ -981,164 +854,40 @@ _AUTHENTIC_RANGES = {
 }
 
 
-def _forensics_corroborate(se_verdict: dict, forensic_context: dict, preprocessing: dict) -> bool:
-    """Check whether forensic evidence independently points in the same
-    direction as Sightengine's verdict.
-
-    Returns True if a majority (≥3 of available signals) sit outside
-    the authentic range in the same direction as Sightengine's verdict.
-    This is corroboration of an already-trusted signal, not a replacement.
-    """
-    se_direction = se_verdict.get("verdict")  # "real" or "fake"
-    if se_direction not in ("real", "fake"):
-        return False
-
-    # Collect signals. Each is a (value, low, high) tuple meaning
-    # that values below low → fake-signal, above high → fake-signal.
-    # For "real" direction we invert the comparison.
-    signals: list[tuple[float | None, float, float, str]] = []
-
-    # ELA: low is normal, high ELA suggests tampering
-    ela = (forensic_context or {}).get("ela", {})
-    ela_val = ela.get("mean_difference")
-    signals.append((ela_val, 0.05, 0.50, "ela_mean_difference"))
-
-    # Noise: low noise (smoothing) or very high noise both suspicious
-    noise = (forensic_context or {}).get("noise", {})
-    noise_val = noise.get("noise_variance")
-    signals.append((noise_val, 100, 1500, "noise_variance"))
-
-    # FFT: high high-freq ratio suggests upsampling / AI artifacts
-    fft = (forensic_context or {}).get("fft", {})
-    fft_val = fft.get("high_freq_ratio")
-    signals.append((fft_val, 0.001, 0.05, "fft_high_freq_ratio"))
-
-    # Compression: low quality can indicate re-encoding
-    comp = (forensic_context or {}).get("compression", {})
-    comp_val = comp.get("estimated_quality")
-    if comp_val is not None:
-        try:
-            comp_val = float(comp_val)
-        except (TypeError, ValueError):
-            comp_val = None
-    signals.append((comp_val, 75, 98, "compression_quality"))
-
-    # DCT: high coefficient mean suggests frequency-domain anomaly
-    dct_val = (preprocessing or {}).get("dct_mean")
-    signals.append((dct_val, 0.5, 5.0, "dct_coefficient_mean"))
-
-    # Wavelet HH: high HH energy suggests injected high-freq noise
-    wv = (preprocessing or {}).get("wavelet", {})
-    hh_val = wv.get("HH")
-    signals.append((hh_val, 0.001, 0.05, "wavelet_hh_energy"))
-
-    # Edge intensity (Canny): very low (too smooth) or very high (too sharp)
-    edges = (preprocessing or {}).get("edge_intensity", {})
-    canny_val = edges.get("canny") if isinstance(edges, dict) else None
-    signals.append((canny_val, 0.01, 0.10, "edge_intensity_canny"))
-
-    agreeing = 0
-    total = 0
-    for val, low, high, name in signals:
-        if val is None:
-            continue
-        total += 1
-        try:
-            val = float(val)
-        except (TypeError, ValueError):
-            continue
-        # For "fake" verdict: values outside authentic range agree
-        # For "real" verdict:  values inside authentic range agree
-        outside = val < low or val > high
-        if se_direction == "fake":
-            if outside:
-                agreeing += 1
-        else:  # real
-            if not outside:
-                agreeing += 1
-
-    if total == 0:
-        return False
-
-    majority = total >= 3 and agreeing >= total * 0.6
-    logger.info("Forensics corroborate: se_direction=%s signals=%d agreeing=%d majority=%s",
-                se_direction, total, agreeing, majority)
-    return majority
-
-
-def evidence_sufficient(se_verdict: dict, forensic_context: dict, preprocessing: dict) -> bool:
-    """Decide whether Sightengine evidence alone or with corroboration
-    is sufficient to return a verdict without an LLM call.
-
-    Case A: Sightengine alone is confident enough (>=0.8) — existing.
-    Case B: Sightengine is moderately confident (0.55–0.8) AND forensic
-            evidence independently corroborates the direction.
-    """
-    se_conf = se_verdict.get("confidence", 0.0)
-
-    # Case A — existing behaviour, keep it
-    if se_conf >= 0.8:
-        return True
-
-    # Case B — corroboration-extended gate
-    if 0.55 <= se_conf < 0.8:
-        return _forensics_corroborate(se_verdict, forensic_context, preprocessing)
-
-    return False
-
-
-def _best_evidence_entry(state: "InvestigationState") -> tuple[dict | None, str]:
-    """Find the best evidence entry from the evidence table.
-
-    Returns (entry, capability_id) of the entry with the highest
-    confidence >= 0.8, or (None, "") if none qualifies.
-    """
-    if not state.evidence_table:
-        return None, ""
-    best = None
-    best_conf = -1.0
-    for entry in state.evidence_table:
-        conf = entry.get("confidence", 0) or 0
-        if conf >= 0.8 and conf > best_conf:
-            best = entry
-            best_conf = conf
-    if best:
-        return best, best.get("capability", "")
-    return None, ""
-
-
-def _build_verdict_from_entry(entry: dict) -> dict:
-    """Build a verdict dict from an evidence table entry."""
-    return {
-        "verdict": entry.get("verdict", "inconclusive"),
-        "confidence": entry.get("confidence", 0.5),
-        "analysis_summary": entry.get("analysis_summary", ""),
-        "evidence": "",
-        "key_indicators": entry.get("conflicting_evidence", []),
-    }
+def _evidence_source(capability_id: str) -> str:
+    """Who really produced an opinion. Models from one provider are one source."""
+    if capability_id == DETECTOR:
+        return DETECTOR
+    return provider_of(_capability_to_model_name(capability_id)) or capability_id
 
 
 def _check_convergence(state: "InvestigationState") -> str | None:
-    """Check whether multiple evidence entries agree or disagree.
+    """Agreement summary given to the supervisor as context, or None if too early.
 
-    Only directional (real/fake) verdicts are counted. Inconclusive entries
-    are excluded from agreement — they represent abstention, not evidence.
-
-    Returns 'AGREE', 'SINGLE_OPINION', 'SPLIT', 'PARTIAL', or None.
-    Does NOT return CONCLUDE/INCONCLUSIVE_STOP — that is the supervisor's job.
-    Needs at least 2 entries to produce a signal.
+    Counts independent sources, not models. Inconclusive opinions are abstentions.
     """
     if len(state.evidence_table) < 2:
         return None
-    directional = [e for e in state.evidence_table if e.get("verdict") in ("fake", "real")]
-    if len(directional) < 2:
-        return "SINGLE_OPINION"
-    directions = set(e["verdict"] for e in directional)
-    if len(directions) == 1:
-        return "AGREE"
-    if len(directions) >= 2:
-        return "SPLIT"
-    return "PARTIAL"
+    status = agreement(state.evidence_table)
+    return status if status in ("AGREE", "SPLIT") else "SINGLE_OPINION"
+
+
+_SUPERVISOR_ACTIONS = ("CONCLUDE", "GET_SECOND_OPINION", "INCONCLUSIVE_STOP")
+
+
+def _clean_supervisor_decision(raw: Any) -> dict[str, Any] | None:
+    """Validated supervisor decision, or None if it is unusable."""
+    if not isinstance(raw, dict):
+        return None
+    action = str(raw.get("action", "")).strip().upper()
+    if action not in _SUPERVISOR_ACTIONS:
+        return None
+    capability = raw.get("capability")
+    return {
+        "action": action,
+        "capability": capability if isinstance(capability, str) else None,
+        "reasoning": str(raw.get("reasoning") or ""),
+    }
 
 
 def _build_investigation_trace(state: "InvestigationState") -> dict:
@@ -1150,6 +899,7 @@ def _build_investigation_trace(state: "InvestigationState") -> dict:
             {
                 "round": e.get("round", 0),
                 "capability": e.get("capability", "unknown"),
+                "source": e.get("source", "unknown"),
                 "verdict": e.get("verdict", "unknown"),
                 "confidence": e.get("confidence", 0),
                 "analysis_summary": e.get("analysis_summary", "")[:200] if e.get("analysis_summary") else "",
@@ -1158,6 +908,28 @@ def _build_investigation_trace(state: "InvestigationState") -> dict:
         ],
         "reasoning_log": list(state.reasoning_log),
         "converged": state.converged,
+    }
+
+
+def _no_detector_verdict() -> dict[str, Any]:
+    """Honest result for offline/degraded mode: nothing judged authenticity.
+
+    The project has no local deepfake detector, so without an external service
+    only measurements, metadata and hashes can be reported.
+    """
+    message = (
+        "No authenticity analysis was performed: no detection service returned a result. "
+        "The measurements, metadata and hashes in this report were computed locally, "
+        "but they do not show whether the media is real or fake."
+    )
+    return {
+        "verdict": "inconclusive",
+        "confidence": 0.0,
+        "evidence": message,
+        "analysis_summary": message,
+        "key_indicators": [],
+        "limitations": "This version has no local deepfake detector.",
+        "recommendation": "Configure a detection service and run the analysis again.",
     }
 
 
@@ -1179,28 +951,25 @@ def _capability_to_model_name(capability_id: str | None) -> str:
 
 async def _run_supervisor_with_fallback(
     supervisor_context: str,
-    gemini_agent: Agent | None,
+    supervisor_agents: list[Agent],
     timeout: int,
     max_retries: int,
 ) -> tuple[str, bool, str]:
-    """Run supervisor with Gemini (native ADK string, not LiteLlm).
+    """Run the supervisor, trying each configured agent in order.
 
     Returns (text, ok, model_used).  If all providers fail,
     (text="", ok=False, model_used="none") — caller handles
     best-evidence fallback.
     """
-    if gemini_agent is not None:
-        logger.info("Trying Supervisor: Gemini (%s)", settings.supervisor_model or "gemini-2.5-flash")
-        try:
-            text, ok = await _run_agent_safe(
-                gemini_agent, supervisor_context,
-                timeout=timeout, max_retries_on_rate_limit=max_retries,
-            )
-            if ok and text.strip():
-                return text, True, "gemini"
-            logger.warning("Supervisor (Gemini) returned empty")
-        except Exception as exc:
-            logger.warning("Supervisor (Gemini) FAILED: %s", str(exc).split('\n')[0][:200])
+    for agent in supervisor_agents:
+        name = agent.model if isinstance(agent.model, str) else str(getattr(agent.model, "model", "unknown"))
+        text, ok = await _run_agent_safe(
+            agent, supervisor_context,
+            timeout=timeout, max_retries_on_rate_limit=max_retries,
+        )
+        if ok and text.strip():
+            return text, True, name
+        logger.warning("Supervisor (%s) unavailable or returned nothing", name)
 
     return "", False, "none"
 
@@ -1216,7 +985,6 @@ async def _run_analysis_with_fallback(
     analysis_fb2: Agent,
     analysis_frames: list[bytes] | None = None,
     forensic_context: dict[str, Any] | None = None,
-    preprocessing_result: dict[str, Any] | None = None,
     file_type: str = "image",
 ) -> tuple[dict[str, Any], str, bool, dict[str, Any]]:
     """Run Analysis Agent with Supervisor-driven decision loop.
@@ -1227,19 +995,13 @@ async def _run_analysis_with_fallback(
     INCONCLUSIVE_STOP.
 
     Sightengine ≥0.8 confidence gate is preserved as a fast path.
-    Max 2 supervisor rounds. Investigation trace is returned for
+    The supervisor only decides when to stop; app.verdict decides the result.
+    Max 3 supervisor rounds. Investigation trace is returned for
     surfacing in the API response.
     """
     logger.info("RUNNING: %s", _RUNNER_FILE)
     logger.info("Function: _run_analysis_with_fallback()")
     from app.providers.sightengine import analyze_with_sightengine
-
-    verdict: dict[str, Any] = {
-        "verdict": "inconclusive", "confidence": 0.0,
-        "evidence": "All analysis models unavailable.", "key_indicators": [],
-    }
-    model_used = "none"
-    fallback_used = False
 
     # Agent lookup by capability key
     agent_map: dict[str, Agent] = {
@@ -1254,9 +1016,9 @@ async def _run_analysis_with_fallback(
         "analysis_fb2": settings.fallback2_model,
     }
 
-    # Create supervisor agent: Gemini (native ADK string), fallback text-only agent as last resort
-    gemini_supervisor = create_gemini_supervisor_agent()
-    supervisor_agent = gemini_supervisor or create_supervisor_agent()
+    # Primary supervisor first, then the text-only fallback
+    supervisor_agents = [create_gemini_supervisor_agent(), create_supervisor_agent()]
+    supervisor_agent = supervisor_agents[0]
 
     # ── Investigation state ────────────────────────────────────────
     state = InvestigationState()
@@ -1264,7 +1026,7 @@ async def _run_analysis_with_fallback(
     state.reasoning_log = []
 
     # ── Sightengine REST API ──────────────────────────────────────
-    sightengine_was_configured = bool(settings.sightengine_api_user and settings.sightengine_api_secret)
+    sightengine_was_configured = sightengine_usable()
     se_images = analysis_frames if analysis_frames else ([image_for_analysis] if image_for_analysis else None)
     logger.info("SIGHTENGINE CHECK: sightengine_was_configured=%s se_images=%s",
                 sightengine_was_configured,
@@ -1287,7 +1049,8 @@ async def _run_analysis_with_fallback(
                 )
             logger.info("SIGHTENGINE RAW RESPONSE: %s",
                         json.dumps(se_verdict, indent=2, default=str))
-            if se_verdict.get("verdict") not in ("error",):
+            se_verdict = sanitize_result(se_verdict)
+            if se_verdict["verdict"] != "error":
                 sightengine_verdict = se_verdict
                 logger.info("Sightengine succeeded: verdict=%s confidence=%.2f frames=%d",
                             sightengine_verdict.get("verdict", "?"),
@@ -1322,7 +1085,7 @@ async def _run_analysis_with_fallback(
                 "rounds_completed": 0,
                 "providers_tried": [],
                 "evidence_table": [{
-                    "round": 0, "capability": "sightengine",
+                    "round": 0, "capability": "sightengine", "source": DETECTOR,
                     "verdict": sightengine_verdict.get("verdict"),
                     "confidence": se_confidence,
                     "analysis_summary": sightengine_verdict.get("evidence", "Sightengine direct verdict"),
@@ -1337,55 +1100,45 @@ async def _run_analysis_with_fallback(
             f"conf={se_confidence:.2f} (<0.8) — will be evaluated by supervisor"
         )
 
-    # ── Build analysis prompt with Sightengine context if present ──
+    # ── Nothing that can detect manipulation is available ──────────
+    if sightengine_verdict is None and not vision_fallback_usable():
+        logger.warning("No detector available — returning an explicit no-result")
+        state.reasoning_log.append("No detector available — no authenticity analysis was performed")
+        verdict = _no_detector_verdict()
+        state.final_verdict = verdict
+        return verdict, "none", False, _build_investigation_trace(state)
+
+    # The detector's result is evidence, but is not shown to the other models:
+    # an opinion formed after seeing it would not be independent.
     if sightengine_verdict is not None:
-        print(f"\n>>> Sightengine result ({sightengine_verdict.get('verdict')}, conf={sightengine_verdict.get('confidence', 0):.2f}) prepended to analysis prompt")
-        se_block = (
-            "=== SIGHTENGINE DEEPFAKE API RESULT ===\n"
-            f"{json.dumps(sightengine_verdict, indent=2)}\n\n"
-            "=== RECONCILIATION INSTRUCTION ===\n"
-            "Sightengine returned the result above using its proprietary deepfake "
-            "detection model. Below you also have the classical forensic evidence "
-            "(ELA, FFT, noise, DCT, wavelets, metadata) computed directly from "
-            "the image signal.\n\n"
-            "Your task: Review ALL sources together. Check for contradictions "
-            "between Sightengine's API verdict and the signal-based forensic "
-            "measurements. Produce a single reconciled verdict.\n"
-            "- If they AGREE → confidence should be HIGH (>= 0.80).\n"
-            "- If they CONTRADICT → note the conflict explicitly and adjust "
-            "confidence DOWNWARD (0.30–0.60).\n"
-            "- The forensic measurements that fall OUTSIDE authentic reference "
-            "ranges should carry the most weight.\n"
-        )
-        analysis_prompt = se_block + analysis_prompt
         state.providers_tried.append("sightengine")
         state.evidence_table.append({
             "round": 0,
             "capability": "sightengine",
-            "verdict": sightengine_verdict.get("verdict"),
-            "confidence": sightengine_verdict.get("confidence", 0),
-            "analysis_summary": sightengine_verdict.get("evidence", "Sightengine analysis"),
+            "source": DETECTOR,
+            "verdict": sightengine_verdict["verdict"],
+            "confidence": sightengine_verdict["confidence"],
+            "analysis_summary": sightengine_verdict.get("analysis_summary", ""),
             "conflicting_evidence": sightengine_verdict.get("conflicting_evidence", []),
         })
 
-    # ── Evidence sufficiency gate before supervisor loop ────────────
-    # Case B: Sightengine 0.55–0.79 with forensic corroboration
-    fcx = forensic_context or {}
-    ppx = preprocessing_result or {}
-    if sightengine_verdict is not None:
-        se_conf = sightengine_verdict.get("confidence", 0.0)
-        if 0.55 <= se_conf < 0.8 and _forensics_corroborate(sightengine_verdict, fcx, ppx):
-            logger.info("Evidence gate: Sightengine conf=%.2f corroborated by forensics — returning directly",
-                        se_conf)
-            state.reasoning_log.append(
-                f"Sightengine returned verdict={sightengine_verdict.get('verdict')} "
-                f"conf={se_conf:.2f} corroborated by forensics — returned directly"
-            )
-            state.final_verdict = sightengine_verdict
-            state.converged = True
-            state.rounds_completed = 0
-            print(f">>> ANALYSIS PATH: Evidence gate — Sightengine+forensics corroborated (conf={se_conf:.2f})")
-            return sightengine_verdict, "sightengine", False, _build_investigation_trace(state)
+    def finish(reason: str) -> tuple[dict[str, Any], str, bool, dict[str, Any]]:
+        """Decide in code from the evidence. `reason` only records why the loop ended."""
+        table = state.evidence_table
+        verdict = decide_verdict(table, sightengine_verdict)
+        if verdict is None:  # every provider failed: nothing was weighed
+            verdict, used = _no_detector_verdict(), "none"
+        elif verdict["verdict"] in ("real", "fake"):
+            agreeing = [e["capability"] for e in table if e["verdict"] == verdict["verdict"]]
+            used = DETECTOR if DETECTOR in agreeing else ", ".join(
+                dict.fromkeys(_capability_to_model_name(c) for c in agreeing))
+        else:
+            used = _capability_to_model_name(table[-1]["capability"])
+        state.final_verdict = verdict
+        state.converged = verdict["verdict"] in ("real", "fake")
+        _log_reasoning(state, state.rounds_completed, reason, verdict.get("evidence") or verdict.get("analysis_summary", ""))
+        logger.info("Verdict decided (%s): %s conf=%.2f", reason, verdict["verdict"], verdict["confidence"])
+        return verdict, used, True, _build_investigation_trace(state)
 
     # ── Supervisor loop ───────────────────────────────────────────
     max_rounds = 3
@@ -1398,8 +1151,7 @@ async def _run_analysis_with_fallback(
         supervisor_context = build_supervisor_context(
             investigation_state=state,
             sightengine_verdict=sightengine_verdict,
-            forensic_context=fcx,
-            preprocessing_result=ppx,
+            forensic_context=forensic_context or {},
             convergence_status=convergence_status,
         )
 
@@ -1422,7 +1174,7 @@ async def _run_analysis_with_fallback(
         try:
             supervisor_text, ok, supervisor_model_used = await _run_supervisor_with_fallback(
                 supervisor_context,
-                gemini_supervisor,
+                supervisor_agents,
                 timeout=settings.request_timeout_seconds,
                 max_retries=settings.max_retries_primary,
             )
@@ -1439,120 +1191,44 @@ async def _run_analysis_with_fallback(
                 print(f"=== SUPERVISOR EMPTY/FAILED (round {rounds_completed}, {_elapsed:.1f}s, ok={ok}) ===")
 
             if ok and supervisor_text and supervisor_text.strip():
-                supervisor_decision = _extract_supervisor_json(supervisor_text)
+                supervisor_decision = _clean_supervisor_decision(_extract_supervisor_json(supervisor_text))
             else:
                 logger.warning("Supervisor round %d returned empty or failed (ok=%s)",
                                rounds_completed, ok)
         except Exception:
             logger.exception("Supervisor execution failed (round %d)", rounds_completed)
 
-        # ── Infra-failure fallback: best evidence instead of INCONCLUSIVE_STOP ──
         if supervisor_decision is None:
-            best_entry, best_cap = _best_evidence_entry(state)
-            if best_entry:
-                logger.info("Supervisor failed round %d — falling back to best evidence (cap=%s conf=%.2f)",
-                            rounds_completed, best_cap, best_entry.get("confidence", 0))
-                verdict = _build_verdict_from_entry(best_entry)
-                model_used = _capability_to_model_name(best_cap)
-                fallback_used = True
-                state.final_verdict = verdict
-                state.converged = True
+            state.reasoning_log.append(f"Round {rounds_completed}: Supervisor returned invalid output")
+            return finish("SUPERVISOR_UNAVAILABLE")
+        state.reasoning_log.append(
+            f"Round {rounds_completed}: Supervisor decision: "
+            f"{supervisor_decision['action']} — {supervisor_decision['reasoning'][:200]}"
+        )
+        decision = supervisor_decision["action"]
+
+        if decision == "CONCLUDE" and needs_another_source(state.evidence_table):
+            # One provider's opinion cannot decide a case, so ask an independent one if possible.
+            used_sources = {e["source"] for e in state.evidence_table}
+            for cap, key in CAPABILITY_TO_AGENT_KEY.items():
+                if _evidence_source(cap) not in used_sources and model_usable(model_name_map[key]):
+                    decision, supervisor_decision["capability"] = "GET_SECOND_OPINION", cap
+                    state.reasoning_log.append(f"Round {rounds_completed}: one source only — asking {cap}")
+                    break
+
+        if decision in ("CONCLUDE", "INCONCLUSIVE_STOP"):
+            return finish(decision)
+
+        if decision == "GET_SECOND_OPINION":
+            capability_id = supervisor_decision["capability"]
+            if CAPABILITY_TO_AGENT_KEY.get(capability_id) not in agent_map:
                 state.reasoning_log.append(
-                    f"Round {rounds_completed}: Supervisor infra-failure — "
-                    f"falling back to best evidence ({best_cap}, conf={best_entry.get('confidence', 0):.2f})"
+                    f"Round {rounds_completed}: unknown capability '{capability_id}' requested"
                 )
-                print(f"\n>>> ANALYSIS PATH: Supervisor infra-failure — best-evidence fallback ({best_cap})")
-                trace = _build_investigation_trace(state)
-                return verdict, model_used, fallback_used, trace
+                return finish("INVALID_REQUEST")
             else:
-                print(f"\n*** SUPERVISOR FAILED (round {rounds_completed}) — no fallback evidence, INCONCLUSIVE_STOP ***")
-                logger.warning(
-                    "Supervisor round %d: invalid output and no fallback evidence. "
-                    "Stopping.", rounds_completed
-                )
-                supervisor_decision = {
-                    "action": "INCONCLUSIVE_STOP",
-                    "reasoning": "Supervisor failed or returned invalid JSON. No fallback evidence available.",
-                    "capability": None,
-                }
-                state.reasoning_log.append(
-                    f"Round {rounds_completed}: Supervisor returned invalid output. "
-                    f"Pipeline safely stopped."
-                )
-        else:
-            state.reasoning_log.append(
-                f"Round {rounds_completed}: Supervisor decision: "
-                f"{supervisor_decision.get('action')} "
-                f"— {supervisor_decision.get('reasoning', '')[:200]}"
-            )
-
-        decision = supervisor_decision.get("action", "INCONCLUSIVE_STOP")
-
-        if decision == "CONCLUDE":
-            trusted_cap = supervisor_decision.get("capability")
-            model_used = _capability_to_model_name(trusted_cap) if trusted_cap else "deterministic"
-            fallback_used = rounds_completed > 1 or bool(sightengine_verdict)
-
-            provider_entry = None
-            if trusted_cap:
-                for entry in reversed(state.evidence_table):
-                    if entry.get("capability") == trusted_cap:
-                        provider_entry = entry
-                        break
-            if not provider_entry and state.evidence_table:
-                provider_entry = state.evidence_table[-1]
-            if provider_entry:
-                verdict = {
-                    "verdict": provider_entry.get("verdict", "inconclusive"),
-                    "confidence": provider_entry.get("confidence", 0.5),
-                    "analysis_summary": provider_entry.get("analysis_summary", ""),
-                    "evidence": supervisor_decision.get("reasoning", ""),
-                    "key_indicators": provider_entry.get("conflicting_evidence", []),
-                }
-            else:
-                verdict = {
-                    "verdict": "inconclusive",
-                    "confidence": 0.5,
-                    "evidence": supervisor_decision.get("reasoning", ""),
-                    "analysis_summary": "Investigation concluded without provider evidence.",
-                    "key_indicators": [],
-                }
-            state.final_verdict = verdict
-            state.converged = True
-            _log_reasoning(state, rounds_completed, "CONCLUDE", (
-                f"Trusted: {trusted_cap or 'none'}. "
-                f"{supervisor_decision.get('reasoning', '')[:200]}"
-            ))
-            logger.info("Supervisor CONCLUDE: verdict=%s conf=%.2f trusted=%s",
-                        verdict["verdict"], verdict["confidence"], trusted_cap)
-            print(f"\n>>> ANALYSIS PATH: Supervisor CONCLUDE")
-            print(f">>> trusted={trusted_cap} verdict={verdict['verdict']} conf={verdict['confidence']:.2f}")
-            print(f">>> evidence_table: {[(e.get('capability'), e.get('verdict')) for e in state.evidence_table]}")
-            trace = _build_investigation_trace(state)
-            return verdict, model_used, fallback_used, trace
-
-        elif decision == "GET_SECOND_OPINION":
-            capability_id = supervisor_decision.get("capability", "")
-            if not capability_id:
-                state.reasoning_log.append(
-                    f"Round {rounds_completed}: GET_SECOND_OPINION "
-                    f"with no capability specified — treating as INCONCLUSIVE_STOP"
-                )
-                decision = "INCONCLUSIVE_STOP"
-            else:
-                agent_key = CAPABILITY_TO_AGENT_KEY.get(capability_id)
-                if not agent_key or agent_key not in agent_map:
-                    state.reasoning_log.append(
-                        f"Round {rounds_completed}: GET_SECOND_OPINION "
-                        f"recommended unknown capability "
-                        f"'{capability_id}' — treating as INCONCLUSIVE_STOP"
-                    )
-                    decision = "INCONCLUSIVE_STOP"
-
-            if decision == "GET_SECOND_OPINION":
                 agent_key = CAPABILITY_TO_AGENT_KEY[capability_id]
                 provider_agent = agent_map[agent_key]
-                provider_model_name = model_name_map[agent_key]
                 logger.info("Supervisor round %d: GET_SECOND_OPINION — running %s",
                             rounds_completed, capability_id)
                 _log_reasoning(state, rounds_completed, "GET_SECOND_OPINION", (
@@ -1592,22 +1268,17 @@ async def _run_analysis_with_fallback(
                             print("_extract_json returned None (invalid JSON)")
                         print(f"{'='*60}\n")
 
-                        if _analysis_json_valid(parsed):
+                        opinion = parse_opinion(parsed)
+                        if opinion is not None:
                             state.providers_tried.append(capability_id)
                             state.evidence_table.append({
                                 "round": rounds_completed,
                                 "capability": capability_id,
-                                "verdict": parsed.get("verdict", "inconclusive"),
-                                "confidence": parsed.get("confidence", 0),
-                                "analysis_summary": parsed.get("analysis_summary", ""),
-                                "conflicting_evidence": parsed.get("conflicting_evidence", []),
+                                "source": _evidence_source(capability_id),
+                                **opinion,
                             })
                             logger.info("  %s succeeded: verdict=%s conf=%.2f",
-                                        capability_id,
-                                        parsed.get("verdict", "?"),
-                                        parsed.get("confidence", 0))
-                            model_used = provider_model_name
-                            fallback_used = True
+                                        capability_id, opinion["verdict"], opinion["confidence"])
 
                             # ── Convergence check (context only, NOT decision) ──
                             convergence_status = _check_convergence(state)
@@ -1616,10 +1287,10 @@ async def _run_analysis_with_fallback(
                                             rounds_completed, convergence_status)
                             continue
 
-                        logger.warning("%s returned no JSON", capability_id)
+                        logger.warning("%s returned no valid verdict", capability_id)
                     logger.warning("%s FAILED", capability_id)
                     state.reasoning_log.append(
-                        f"Round {rounds_completed}: {capability_id} failed or returned no valid JSON"
+                        f"Round {rounds_completed}: {capability_id} failed or returned no valid verdict"
                     )
                 except Exception as exc:
                     logger.warning("%s FAILED: %s", capability_id, str(exc).split('\n')[0][:200])
@@ -1627,57 +1298,7 @@ async def _run_analysis_with_fallback(
                         f"Round {rounds_completed}: {capability_id} error: {str(exc).split(chr(10))[0][:120]}"
                     )
 
-                if rounds_completed >= max_rounds:
-                    state.reasoning_log.append(
-                        f"Max rounds ({max_rounds}) reached — stopping"
-                    )
-                    decision = "INCONCLUSIVE_STOP"
-
-        if decision == "INCONCLUSIVE_STOP":
-            _log_reasoning(state, rounds_completed, "INCONCLUSIVE_STOP", (
-                supervisor_decision.get('reasoning', 'Supervisor decided to stop')[:200]
-            ))
-            verdict = {
-                "verdict": "inconclusive",
-                "confidence": 0.5,
-                "evidence": "Investigation completed: supervisor determined evidence was "
-                           "insufficient or contradictory.",
-                "analysis_summary": supervisor_decision.get("reasoning",
-                                    "Investigation inconclusive after supervisor review."),
-                "key_indicators": ["Disagreement between analysis sources"],
-            }
-            model_used = _capability_to_model_name(
-                state.evidence_table[-1].get("capability") if state.evidence_table else None
-            ) or "deterministic"
-            fallback_used = True
-            state.final_verdict = verdict
-            state.converged = False
-            logger.info("Supervisor INCONCLUSIVE_STOP after round %d", rounds_completed)
-            print(f"\n>>> ANALYSIS PATH: Supervisor INCONCLUSIVE_STOP (round {rounds_completed})")
-            print(f">>> evidence_table: {[(e.get('capability'), e.get('verdict')) for e in state.evidence_table]}")
-            trace = _build_investigation_trace(state)
-            return verdict, model_used, fallback_used, trace
-
-    # ── Final: max rounds reached without conclusive decision ──────
-    verdict = {
-        "verdict": "inconclusive",
-        "confidence": 0.5,
-        "evidence": "All investigation rounds completed without a conclusive verdict. "
-                    "Evidence was insufficient or contradictory across providers.",
-        "analysis_summary": "Investigation inconclusive — exhausted all rounds.",
-        "key_indicators": ["Analysis pipeline degraded — no conclusive verdict"],
-    }
-    model_used = _capability_to_model_name(
-        state.evidence_table[-1].get("capability") if state.evidence_table else None
-    ) or "deterministic"
-    fallback_used = True
-    state.final_verdict = verdict
-    state.converged = False
-    logger.info("Analysis final: inconclusive after %d rounds", state.rounds_completed)
-    print(f"\n>>> ANALYSIS PATH: Max rounds reached ({state.rounds_completed}) — fallthrough")
-    print(f">>> evidence_table: {[(e.get('capability'), e.get('verdict')) for e in state.evidence_table]}")
-    trace = _build_investigation_trace(state)
-    return verdict, model_used, fallback_used, trace
+    return finish("MAX_ROUNDS")
 
 
 def _log_reasoning(state: InvestigationState, round_num: int, decision: str, detail: str) -> None:
@@ -1952,53 +1573,17 @@ async def run_pipeline(
 
     # ── Stage: Analysis Agent (with fallback chain) ──────────────
     _file_type = routing.get("file_type", "image")
-    _img_w = routing.get("width")
-    _img_h = routing.get("height")
-    _max_dim = max(_img_w, _img_h) if (_img_w and _img_h) else None
     stage_start = time.perf_counter()
-    forensic_evidence_block = _format_forensic_evidence(
-        secured_context, preprocessing_result, file_type=_file_type, max_dim=_max_dim,
-    )
+    metadata_block = _format_metadata_evidence(secured_context, preprocessing_result)
     analysis_prompt = (
-        f"Analyze this image and the forensic evidence below to determine "
-        f"if it is REAL, FAKE, or INCONCLUSIVE.\n\n"
+        f"Examine this image and decide if it is real, fake, or inconclusive.\n\n"
         f"=== ROUTER SUMMARY ===\n{json.dumps(routing, indent=2)}\n\n"
-        f"{forensic_evidence_block}\n"
-        f"=== REFERENCE RANGES (empirically calibrated) ===\n"
-        f"Use these to interpret forensic measurements. Important: these are\n"
-        f"asymmetric — some metrics are only suspicious in one direction.\n"
-        f"  ELA mean_difference:     authentic 0.05–0.50, suspicious >1.0 only\n"
-        f"                           (below 0.05 is normal, NOT suspicious)\n"
-        f"  Noise variance:          authentic 100–1500, suspicious <50 or >3000\n"
-        f"  FFT high_freq_ratio:     authentic 0.001–0.05, suspicious >0.10 only\n"
-        f"                           (below 0.001 is normal, NOT suspicious)\n"
-        f"  DCT coefficient mean:    authentic 0.5–5.0, suspicious >10.0 only\n"
-        f"                           (below 0.5 is normal, NOT suspicious)\n"
-        f"  Wavelet HH energy:       authentic 0.001–0.05, suspicious >0.10 only\n"
-        f"                           (below 0.001 is normal, NOT suspicious)\n"
-        f"  JPEG block_boundary:     authentic 0.3–0.7, suspicious <0.2 or >0.8\n"
-        f"  Compression quality:     authentic 75–98%, suspicious <60% or '100%'\n"
-        f"  Edge intensity (Canny):  authentic 0.01–0.10, suspicious <0.005 or >0.20\n"
-        f"  Real photo anchor: ELA≈0.19, noise_variance≈470\n\n"
-        f"Note: Some metrics above may include a reliability tag (e.g.\n"
-        f"'[reduced reliability — ...]') indicating conditions that affect\n"
-        f"measurement confidence for that specific metric. Treat tagged\n"
-        f"metrics as weaker evidence than untagged ones.\n\n"
+        f"{metadata_block}\n"
         f"=== INSTRUCTIONS ===\n"
         f"1. Examine the image visually for manipulation artifacts.\n"
-        f"2. Review the FORENSIC EVIDENCE above — every value was computed "
-        f"from this image's signal and metadata.\n"
-        f"3. Compare each forensic value against the reference ranges above.\n"
-        f"4. Identify any contradictions between visual appearance and "
-        f"forensic measurements.\n"
-        f"5. If they disagree, weight by reliability: metrics tagged [reduced reliability]\n"
-        f"   carry LESS weight than visual observations. Untagged forensic metrics carry\n"
-        f"   MORE weight than visual observations. Do not blindly favor forensics — check\n"
-        f"   each metric's reliability tag first.\n"
-        f"6. Only values in the SUSPICIOUS direction (listed after 'suspicious' in each range)\n"
-        f"   are manipulation indicators. Values below the authentic floor for one-sided\n"
-        f"   metrics (ELA, FFT, DCT, Wavelet) are normal, not suspicious — do not flag them.\n"
-        f"7. Output your verdict as JSON using the required schema."
+        f"2. Use the metadata as context only. Missing metadata is common and is "
+        f"not evidence of manipulation.\n"
+        f"3. Output your verdict as JSON using the required schema."
     )
     # === STAGE 3: ANALYSIS PROMPT (fully rendered) ===
     print(f"\n{'='*60}")
@@ -2012,9 +1597,9 @@ async def run_pipeline(
         analysis_agent, analysis_fb1, analysis_fb2,
         analysis_frames=analysis_frames,
         forensic_context=secured_context,
-        preprocessing_result=preprocessing_result,
         file_type=_file_type,
     )
+    verdict = sanitize_result(verdict)
 
     analysis_latency = time.perf_counter() - stage_start
     agent_logs.append({
@@ -2121,12 +1706,14 @@ def _build_final_result(
 ) -> dict[str, Any]:
     pipeline_latency = time.perf_counter() - pipeline_start
 
+    verdict = sanitize_result(verdict)
+
     # Confidence — use the provider's own calibrated value directly.
     # The fusion formula (blending Sightengine's commercial output with
     # unweighted heuristic votes from ELA/FFT/noise/etc.) has been removed
     # because it was never validated against labeled data and was actively
     # making the calibrated confidence worse.
-    provider_conf = verdict.get("confidence", 0.5)
+    provider_conf = verdict["confidence"]
     logger.info("=== VERDICT CHAIN ===")
     logger.info("  Provider confidence: %.4f", provider_conf)
     logger.info("  Final verdict: %s (conf=%.4f)", verdict.get("verdict", "?"), provider_conf)
@@ -2149,21 +1736,6 @@ def _build_final_result(
     print(f"\nConverged: {_converged}")
     print(f"Model used: {model_used}")
     print(f"Fallback used: {fallback_used}")
-    # Determine which rule selected the verdict
-    if _converged:
-        _last_reasoning = _reasoning_log[-1] if _reasoning_log else ""
-        if "Sightengine" in _last_reasoning and "returned directly" in _last_reasoning:
-            print(f"Rule: Sightengine fast path (confidence >= 0.8)")
-        elif "CONCLUDE" in _last_reasoning:
-            print(f"Rule: Supervisor CONCLUDE — trusted provider verdict")
-        else:
-            print(f"Rule: Converged via supervisor investigation")
-    elif _reasoning_log and any("Supervisor returned invalid" in r for r in _reasoning_log):
-        print(f"Rule: Supervisor failed — safe default to INCONCLUSIVE_STOP")
-    elif _reasoning_log and any("INCONCLUSIVE_STOP" in r for r in _reasoning_log):
-        print(f"Rule: Supervisor INCONCLUSIVE_STOP")
-    else:
-        print(f"Rule: Max rounds reached or fallthrough — inconclusive")
     print(f"{'='*60}\n")
 
     # ── Create immutable final verdict (Req 8) ────────────────────
@@ -2222,6 +1794,7 @@ def _build_final_result(
         "routing": routing,
         "agent_logs": agent_logs,
         "degraded": router_degraded or report_degraded,
+        "runtime": runtime_status(),
         "diagnostic_images": diagnostic_images or {},
         "anomaly_regions": anomaly_regions or [],
         "investigation_trace": investigation_trace or {},

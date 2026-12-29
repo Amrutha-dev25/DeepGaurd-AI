@@ -110,7 +110,7 @@ def create_router_fallback1_agent() -> Agent:
 
 
 def create_router_fallback2_agent() -> Agent:
-    """Router extra (NVIDIA Nano) — retained for Analysis compatibility."""
+    """Router extra (NVIDIA Super VL) — retained for Analysis compatibility."""
     model = get_router_fallback2_model()
     return Agent(
         name="router_agent",

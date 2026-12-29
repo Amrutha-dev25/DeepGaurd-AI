@@ -288,8 +288,7 @@ def _normalize_verdict(sightengine_result: dict[str, Any]) -> dict[str, Any]:
     if verdict == "fake":
         summary = (
             f"Sightengine classified this media as AI-generated or manipulated "
-            f"with {prob:.0%} confidence (strongest signal: {df_type}). "
-            f"The forensic indicators support this classification."
+            f"with {prob:.0%} confidence (strongest signal: {df_type})."
         )
     elif verdict == "real":
         summary = (
@@ -409,7 +408,11 @@ async def analyze_with_sightengine(
                         "confidence": 0.0,
                         "error": f"Sightengine status: {result.get('status')}",
                     }
-                return _normalize_verdict(result)
+                normalized = _normalize_verdict(result)
+                if _extract_score(result)[1] == "uncertain":
+                    # A reply without any score is a failure, not an inconclusive opinion.
+                    return {"verdict": "error", "confidence": 0.0, "error": "Sightengine returned no score"}
+                return normalized
     except asyncio.TimeoutError:
         logger.warning("Sightengine request timed out after %ds", timeout)
         return {"verdict": "error", "confidence": 0.0, "error": "Sightengine timeout"}

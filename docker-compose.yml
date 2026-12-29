@@ -1,32 +1,30 @@
-version: '3.8'
-
 services:
   backend:
-    build: 
+    build:
       context: ./deepguard-ai
       dockerfile: Dockerfile
     ports:
       - "8000:8000"
-      - "8090:8090"
-    environment:
-      - GOOGLE_API_KEY=${GOOGLE_API_KEY}
-      - SIGHTENGINE_API_USER=${SIGHTENGINE_API_USER}
-      - SIGHTENGINE_API_SECRET=${SIGHTENGINE_API_SECRET}
-      - GROQ_API_KEY=${GROQ_API_KEY}
-      - PRIMARY_API_KEY=${PRIMARY_API_KEY}
+    # Same file the app reads outside Docker. Optional: without it the app
+    # starts in offline mode. Needs Docker Compose 2.24 or newer.
+    env_file:
+      - path: ./deepguard-ai/.env
+        required: false
     volumes:
-      - ./deepguard-ai/backend/app/uploads:/app/backend/app/uploads
-      - ./deepguard-ai/backend/app/logs:/app/backend/app/logs
+      - ./deepguard-ai/backend/logs:/app/backend/logs
 
   frontend:
     image: node:20-alpine
     working_dir: /app
     volumes:
       - ./deepguard-ai/frontend:/app
+      # Keeps Linux packages out of the host's node_modules (they differ on Windows).
+      - frontend_node_modules:/app/node_modules
     ports:
-      - "5173:5173"
       - "3000:3000"
-    command: >
-      sh -c "npm install && npm run dev -- --host 0.0.0.0"
+    command: sh -c "npm ci && npm run dev"
     depends_on:
       - backend
+
+volumes:
+  frontend_node_modules:

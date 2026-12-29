@@ -1,7 +1,7 @@
 """Supervisor Agent — evidence-driven, cost-aware decision loop.
 
 The supervisor reasons about capabilities (not provider names) and decides:
-  - CONCLUDE            → take the best evidence and return it
+  - CONCLUDE            → stop; app.verdict decides from the evidence
   - GET_SECOND_OPINION  → run another provider with a specific capability
   - INCONCLUSIVE_STOP   → no untried capability would resolve the disagreement
 """
@@ -12,9 +12,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from google.adk.agents import Agent
-from google.adk.models.lite_llm import LiteLlm
 
-from app.config import settings
+from app.agents.provider_factory import get_supervisor_fallback_model, get_supervisor_model
 
 logger = logging.getLogger(__name__)
 
@@ -88,9 +87,9 @@ INPUT
 
 You receive:
 - An evidence table with verdicts and confidence from each provider consulted so far
-- The forensic evidence block (ELA, FFT, noise, DCT, wavelets, edge intensity, metadata)
+- File metadata
 - A list of untried capabilities and what each one is good at
-- How many rounds have been completed (max 2)
+- How many rounds have been completed (max 3)
 
 ---
 
@@ -99,11 +98,8 @@ REASONING — answer these three questions, IN THIS ORDER
 Question 1 — What specifically is unresolved?
 
 Name the actual disagreement or gap. Not "confidence is low" — be specific:
-- "Sightengine says fake at 0.6, but the forensic noise variance is in the
-  authentic range — these disagree on direction."
-- "The first provider says fake at 0.75 citing ELA anomalies. The second
-  says real at 0.65. They disagree on whether the ELA anomaly is
-  manipulation or a compression artifact."
+- "The detector says fake at 0.76. One other source says real. They disagree
+  on direction."
 - "All consulted providers agree it's fake, but the confidence is moderate
   (~0.7). The disagreement is about certainty, not direction — a second
   source is unlikely to change the conclusion."
@@ -121,9 +117,7 @@ Question 3 — Does any untried capability plausibly provide that evidence?
 
 Be honest. If the disagreement is about whether a visual artifact is
 manipulation or a camera artefact, a high-resolution multimodal model might
-help. If it's about a contradiction between forensic signal analysis and
-visual appearance, a different model looking at the same pixels may not
-resolve it.
+help. A different model looking at the same pixels may not resolve it.
 
 If nothing untried would help, choose INCONCLUSIVE_STOP. Do not choose
 GET_SECOND_OPINION out of habit because budget remains.
@@ -138,29 +132,18 @@ A GENUINE DISAGREEMENT means:
 - Two different providers reach opposite verdicts (one says real, one says fake)
 - A single provider's own confidence is moderate (< 0.8) AND it flags that the
   evidence is genuinely ambiguous
-- Forensic signals fundamentally contradict each other on direction (e.g. ELA
-  strongly indicates fake while noise strongly indicates real)
 
 A NORMAL ANALYTICAL CAVEAT (NOT a disagreement) is:
-- A provider reports high confidence (≥ 0.8) in its verdict AND the majority
-  of forensic signals point in the same direction, BUT the provider honestly
-  notes that one or two metrics are borderline or within normal range
-- This is expected behavior from a thorough forensic model. No real-world
-  analysis produces perfect unanimity across all 7+ metrics. A provider that
-  admits one metric is ambiguous while the other six strongly support its
-  verdict is being HONEST, not contradictory.
+- A provider gives a clear verdict but honestly notes that one or two
+  observations are borderline. That is honesty, not contradiction.
 - A minor caveat within an otherwise strong, evidence-backed verdict is a
   sign of rigor, not a reason to overturn the verdict.
 
 RULES FOR THIS SECTION:
-- If a single provider gives a verdict at ≥ 0.8 confidence and the majority
-  of forensic signals corroborate that verdict, minor caveats in the
-  provider's own reasoning do NOT make the case "unresolved."
-- In this situation, GET_SECOND_OPINION is wasteful — the evidence is already
-  strong. Favor CONCLUDE.
-- If only one provider has been consulted and it returned high confidence
-  with clear signals, do NOT request a second opinion. The evidence is
-  sufficient.
+- Minor caveats in a provider's own reasoning do NOT make the case "unresolved."
+- Each capability belongs to a source. Two capabilities from one source count
+  as one opinion. Without a detector result, one source is never enough for a
+  verdict, so request a capability that is not yet used.
 
 ---
 
@@ -183,8 +166,7 @@ FORBIDDEN
 - Never average, vote, or fuse confidence values.
 - Never hardcode a provider order or sequence.
 - Never mention provider names, model names, or company names.
-- Never treat a provider's own analytical nuance (one borderline metric among
-  six strong ones) as "internal contradiction" or grounds to overturn a
+- Never treat a provider's own analytical nuance (one borderline observation) as "internal contradiction" or grounds to overturn a
   high-confidence verdict.
 
 ---
@@ -199,45 +181,27 @@ Output ONLY valid JSON with these exact fields. No extra text, no markdown.
   "reasoning": "Verbatim explanation answering questions 1-3 above"
 }
 
-- For CONCLUDE, capability may be null (the runtime picks the best evidence).
+- For CONCLUDE, capability may be null (the runtime decides from all the evidence).
 - For GET_SECOND_OPINION, capability MUST name which untried capability.
 - For INCONCLUSIVE_STOP, capability MUST be null.
 """
 
 
 def create_supervisor_agent() -> Agent:
-    """Create a text-only fallback Supervisor Agent (used when no google_api_key)."""
-    _model = settings.supervisor_model or settings.router_model
-    logger.info("Creating fallback Supervisor Agent: model=%s", _model)
-    model = LiteLlm(
-        model=_model,
-        api_key=settings.groq_api_key,
-        base_url=settings.router_endpoint or "https://api.groq.com/openai/v1",
-        temperature=0.1,
-        max_tokens=1024,
-    )
+    """Text-only fallback supervisor (SUPERVISOR_FALLBACK_MODEL)."""
     return Agent(
         name="supervisor_agent",
-        model=model,
+        model=get_supervisor_fallback_model(),
         instruction=SUPERVISOR_INSTRUCTION,
         tools=[],
     )
 
 
-def create_gemini_supervisor_agent() -> Agent | None:
-    """Gemini supervisor agent (native ADK string, not LiteLlm).
-
-    This is the sole supervisor provider — no Cerebras fallback.
-    Falls back to text-only create_supervisor_agent() if no google_api_key.
-    """
-    if not settings.google_api_key:
-        logger.warning("No GOOGLE_API_KEY — Gemini supervisor unavailable, falling back to text-only agent")
-        return None
-    _model = settings.supervisor_model or "gemini-2.5-flash"
-    logger.info("Creating Gemini Supervisor Agent: model=%s", _model)
+def create_gemini_supervisor_agent() -> Agent:
+    """Primary supervisor (SUPERVISOR_MODEL, Gemini by default)."""
     return Agent(
         name="supervisor_agent_gemini",
-        model=_model,
+        model=get_supervisor_model(),
         instruction=SUPERVISOR_INSTRUCTION,
         tools=[],
     )
@@ -247,7 +211,6 @@ def build_supervisor_context(
     investigation_state: InvestigationState,
     sightengine_verdict: dict[str, Any] | None,
     forensic_context: dict[str, Any],
-    preprocessing_result: dict[str, Any],
     convergence_status: str | None = None,
 ) -> str:
     """Build the context string for the supervisor agent.
@@ -267,7 +230,7 @@ def build_supervisor_context(
             ver = entry.get("verdict", "?")
             conf = entry.get("confidence", "N/A")
             summary = entry.get("analysis_summary", "")
-            parts.append(f"- {cap}: {ver} (conf={conf})")
+            parts.append(f"- {cap} [source: {entry.get('source', '?')}]: {ver} (conf={conf})")
             if summary:
                 parts.append(f"  Summary: {summary[:300]}")
             conflicts = entry.get("conflicting_evidence", [])
@@ -292,16 +255,13 @@ def build_supervisor_context(
                          "This is corroboration — bias toward CONCLUDE if the evidence "
                          "is sufficiently strong.")
         elif convergence_status == "SPLIT":
-            parts.append("Providers disagree on direction (some say real, some say fake). "
+            parts.append("Sources disagree on direction (some say real, some say fake). "
                          "This is a genuine split — bias toward INCONCLUSIVE_STOP unless "
                          "an untried capability could plausibly resolve the disagreement.")
         elif convergence_status == "SINGLE_OPINION":
-            parts.append("Only one directional verdict exists; the rest abstained or returned "
-                         "inconclusive. This is NOT convergence — consult another capability "
+            parts.append("Only one independent source gave a direction; the others abstained or "
+                         "come from the same source. This is NOT convergence — consult another capability "
                          "to see whether the single directional opinion is corroborated.")
-        elif convergence_status == "PARTIAL":
-            parts.append("Some evidence is inconclusive or mixed. "
-                         "Consider whether an untried capability could clarify.")
         parts.append("")
 
     if sightengine_verdict:
@@ -309,73 +269,15 @@ def build_supervisor_context(
         parts.append(json.dumps(sightengine_verdict, indent=2))
         parts.append("")
 
-    parts.append("=== FORENSIC EVIDENCE ===")
-    fcx = forensic_context or {}
-    _ft = investigation_state.file_type or "image"
-    # Compute max image dimension from preprocessing result for resolution caveat
-    _orig_size = (preprocessing_result or {}).get("original_size", "")
-    _max_dim: int | None = None
-    if _orig_size and "x" in str(_orig_size):
-        try:
-            parts_s = str(_orig_size).split("x")
-            _max_dim = max(int(parts_s[0]), int(parts_s[1]))
-        except (ValueError, IndexError):
-            _max_dim = None
-    _HIGH_RES = 3000
-    # Helper: append caveat tag if metric is affected by source type or resolution
-    def _caveat_tag(metric_name: str) -> str:
-        tags = []
-        if _ft == "video" and metric_name in {
-            "noise_variance", "fft_high_freq_ratio", "jpeg_block_boundary",
-        }:
-            tags.append("video recompression artifact")
-        if _max_dim and _max_dim > _HIGH_RES and metric_name in {
-            "noise_variance", "fft_high_freq_ratio", "jpeg_block_boundary",
-        }:
-            tags.append("high-resolution — reference ranges calibrated at lower resolution")
-        if tags:
-            return " [reduced reliability: " + "; ".join(tags) + "]"
-        return ""
-    if "ela" in fcx:
-        ela = fcx["ela"]
-        parts.append(f"ELA mean_difference: {ela.get('mean_difference', 'N/A')}")
-    if "noise" in fcx:
-        noise = fcx["noise"]
-        nv = noise.get('noise_variance', 'N/A')
-        parts.append(f"Noise variance: {nv}{_caveat_tag('noise_variance')}")
-    if "fft" in fcx:
-        fft = fcx["fft"]
-        fv = fft.get('high_freq_ratio', 'N/A')
-        parts.append(f"FFT high_freq_ratio: {fv}{_caveat_tag('fft_high_freq_ratio')}")
-    if "compression" in fcx:
-        comp = fcx["compression"]
-        parts.append(f"Compression quality: {comp.get('estimated_quality', 'N/A')}%")
-    if "jpeg_artifacts" in fcx:
-        jpeg = fcx["jpeg_artifacts"]
-        jv = jpeg.get('block_boundary_ratio', 'N/A')
-        parts.append(f"JPEG block_boundary_ratio: {jv}{_caveat_tag('jpeg_block_boundary')}")
-    if "exif" in fcx:
-        exif = fcx["exif"]
-        parts.append(f"EXIF tag_count: {exif.get('tag_count', 'N/A')}")
-        if exif.get("editing_software"):
-            parts.append(f"Editing software: {', '.join(exif['editing_software'])}")
-        if exif.get("ai_generation_tools"):
-            parts.append(f"AI generation tools: {', '.join(exif['ai_generation_tools'])}")
-    if "faces" in fcx:
-        faces = fcx["faces"]
-        parts.append(f"Faces detected: {faces.get('face_count', 'N/A')}")
-    if "clones" in fcx:
-        clones = fcx["clones"]
-        parts.append(f"Clone detection: {clones.get('summary', clones.get('evidence', 'N/A'))}")
-    ppx = preprocessing_result or {}
-    if ppx.get("dct_mean") is not None:
-        parts.append(f"DCT coefficient mean: {ppx['dct_mean']:.4f}")
-    wv = ppx.get("wavelet", {})
-    if wv:
-        parts.append(f"Wavelet HH energy: {wv.get('HH', 'N/A')}")
-    edges = ppx.get("edge_intensity", {})
-    if edges:
-        parts.append(f"Edge intensity (Canny): {edges.get('canny', 'N/A')}")
+    # Metadata only: ELA, FFT, noise and similar measurements have no validated
+    # range, so they must not steer the investigation.
+    parts.append("=== FILE METADATA ===")
+    exif = (forensic_context or {}).get("exif") or {}
+    parts.append(f"EXIF tag_count: {exif.get('tag_count', 'N/A')}")
+    if exif.get("editing_software"):
+        parts.append(f"Editing software: {', '.join(exif['editing_software'])}")
+    if exif.get("ai_generation_tools"):
+        parts.append(f"AI generation tools: {', '.join(exif['ai_generation_tools'])}")
     parts.append("")
 
     parts.append("=== ROUNDS ===")
@@ -415,6 +317,9 @@ def _compute_evidence_direction(evidence_table: list[dict]) -> str:
         d = directional[0]
         extra = f" ({inconclusive_count} provider(s) abstained as inconclusive)" if inconclusive_count else ""
         return f"1 directional opinion: {d['verdict']} (conf={d.get('confidence', 'N/A')}){extra} — single opinion, not convergence"
+
+    if len({e.get("source", e.get("capability")) for e in directional}) == 1:
+        return f"{len(directional)} opinions, all from one source — counts as a single opinion"
 
     verdicts = Counter(e["verdict"] for e in directional)
     if len(set(e["verdict"] for e in directional)) == 1:

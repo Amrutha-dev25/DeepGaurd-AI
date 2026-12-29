@@ -62,15 +62,19 @@ def test_mp4_bytes() -> bytes:
 
 
 @pytest.fixture(scope="session")
-def e2e_server():
+def e2e_server(tmp_path_factory):
     """Start the FastAPI server on a random port for the test session."""
     env = os.environ.copy()
     env["LOG_LEVEL"] = "WARNING"
 
     proc = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "app.api:app",
-         "--host", "127.0.0.1", "--port", str(SERVER_PORT),
-         "--log-level", "warning"],
+        # Started from code so the audit log goes to a temporary folder, not backend/logs.
+        [sys.executable, "-c",
+         "import pathlib, sys, uvicorn\n"
+         "from app.services import audit_service\n"
+         "audit_service._log_dir = lambda: pathlib.Path(sys.argv[1])\n"
+         "uvicorn.run('app.api:app', host='127.0.0.1', port=int(sys.argv[2]), log_level='warning')",
+         str(tmp_path_factory.mktemp("audit")), str(SERVER_PORT)],
         cwd=str(_BASE_DIR),
         env=env,
         stdout=subprocess.DEVNULL,

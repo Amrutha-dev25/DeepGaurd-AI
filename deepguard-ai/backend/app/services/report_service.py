@@ -4,6 +4,8 @@ import json
 from datetime import datetime, timezone
 from typing import Any
 
+from app.verdict import sanitize_result
+
 
 def build_report_json(
     request_id: str,
@@ -16,8 +18,9 @@ def build_report_json(
     investigation_trace: dict | None = None,
 ) -> dict[str, Any]:
     """Build the structured JSON report returned to the frontend."""
-    v = verdict.get("verdict", "inconclusive")
-    confidence = verdict.get("confidence", 0.5)
+    verdict = sanitize_result(verdict)
+    v = verdict["verdict"]
+    confidence = verdict["confidence"]
 
     recommendations: list[str] = verdict.get("recommendation", "").split("\n") if verdict.get("recommendation") else []
     recommendations = [r.strip() for r in recommendations if r.strip()]

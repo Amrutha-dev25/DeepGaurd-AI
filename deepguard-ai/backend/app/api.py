@@ -15,6 +15,13 @@ from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 
+from app.agents.provider_factory import (
+    model_problem,
+    runtime_status,
+    sightengine_usable,
+    stage_models,
+    withdrawn_warning,
+)
 from app.config import settings
 from app.guardrails.injection import check_user_input
 from app.guardrails.validation import validate_extension, validate_path_traversal, validate_file_size
@@ -34,49 +41,24 @@ for _lib in ("litellm", "LiteLLM"):
 logging.getLogger("google_adk").setLevel(logging.CRITICAL)
 
 
-def _validate_api_keys():
-    """Validate required API keys at startup. Prints warning on missing keys without SystemExit."""
-    missing: list[str] = []
-    if not settings.sightengine_api_user or not settings.sightengine_api_secret:
-        missing.append("SIGHTENGINE_API_USER / SIGHTENGINE_API_SECRET (Analysis Primary)")
-    if not settings.primary_api_key:
-        missing.append("PRIMARY_API_KEY (needed for Analysis Agent — NVIDIA Nemotron Omni)")
-    if not settings.groq_api_key:
-        missing.append("GROQ_API_KEY (needed for Router and Report Agent)")
-    if not settings.fallback1_api_key:
-        missing.append("FALLBACK1_API_KEY (needed for Analysis FB1 — NVIDIA Nemotron Nano 12B VL)")
-    if settings.enable_gemini_fallback and not settings.google_api_key:
-        missing.append("GOOGLE_API_KEY (needed because ENABLE_GEMINI_FALLBACK=true)")
-    if missing:
-        logger.warning("DeepGuard AI — missing API key(s). Pipeline will degrade gracefully:")
-        for k in missing:
-            logger.warning("  - %s", k)
-    else:
-        logger.info("All required API keys are present.")
-
-    # Provider configuration logging — shows actual execution order
-    logger.info("=== DeepGuard AI Provider Configuration ===")
-    logger.info("Router Primary: Groq (%s)", settings.router_model)
-    logger.info("Router FB1: NVIDIA Omni (%s)", settings.router_fallback2_model)
-    logger.info("Router FB2: NVIDIA Nano (%s)", settings.router_fallback3_model)
-    logger.info("Router FB3: Gemini (%s) — %s", settings.router_fallback1_model,
-                 "ENABLED" if settings.enable_gemini_fallback else "DISABLED (set ENABLE_GEMINI_FALLBACK=true)")
-    logger.info("Router Fallthrough: Deterministic routing (last resort)")
-    logger.info("Analysis Primary: Sightengine REST API (deepfake detection)")
-    logger.info("Analysis Agent (supervisor-dispatched): NVIDIA Omni (%s)", settings.primary_model)
-    logger.info("Analysis FB1 (supervisor-dispatched): NVIDIA Nano (%s)", settings.fallback1_model)
-    logger.info("Analysis FB2 (supervisor-dispatched): Gemini (%s) — %s", settings.fallback2_model,
-                 "ENABLED" if settings.enable_gemini_fallback else "DISABLED (set ENABLE_GEMINI_FALLBACK=true)")
-    logger.info("Analysis Fallthrough: Last-resort fallthrough (no LLM available)")
-    logger.info("Report Primary: Groq (%s)", settings.report_model)
-    logger.info("Report FB1: NVIDIA Omni (%s)", settings.report_fallback2_model)
-    logger.info("Report FB2: NVIDIA Nano (%s)", settings.report_fallback3_model)
-    logger.info("Report FB3: Gemini (%s) — %s", settings.report_fallback1_model,
-                 "ENABLED" if settings.enable_gemini_fallback else "DISABLED (set ENABLE_GEMINI_FALLBACK=true)")
-    logger.info("Report Fallthrough: Deterministic report generator (last resort)")
-    logger.info("Supervisor: Gemini (%s) — %s", settings.supervisor_model or "gemini-2.5-flash",
-                 "ENABLED" if settings.google_api_key else "DISABLED (set GOOGLE_API_KEY)")
-    logger.info("Gemini Fallback Toggle: %s", "ENABLED" if settings.enable_gemini_fallback else "DISABLED")
+def _log_provider_status():
+    """Log which providers are configured. Names only: keys are never logged."""
+    status = runtime_status()
+    logger.info("DeepGuard AI starting in %s mode", status["mode"].upper())
+    if not status["detection_available"]:
+        logger.warning(
+            "No detection service is available. Uploads will be measured but never judged "
+            "real or fake. See 'Offline and degraded mode' in deepguard-ai/README.md."
+        )
+    logger.info("  sightengine: %s", "configured" if sightengine_usable() else "not available")
+    for stage, models in stage_models().items():
+        for model in models:
+            logger.info("  %s: %s — %s", stage, model or "(empty)", model_problem(model) or "configured")
+    if not settings.offline_mode:
+        for model in sorted({m for models in stage_models().values() for m in models}):
+            reason = withdrawn_warning(model)
+            if reason:
+                logger.warning("Model '%s' is set in your configuration but was %s. Update .env.", model, reason)
 
 
 limiter = Limiter(key_func=get_remote_address)
@@ -84,7 +66,7 @@ limiter = Limiter(key_func=get_remote_address)
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
-    _validate_api_keys()
+    _log_provider_status()
     yield
 
 
@@ -134,7 +116,7 @@ async def health_check():
 
 @app.get("/health/ready")
 async def health_ready():
-    return {"status": "ready"}
+    return {"status": "ready", **runtime_status()}
 
 
 # Cloud Run standard probe endpoints (alias for /health)
@@ -145,7 +127,7 @@ async def livez():
 
 @app.get("/readyz")
 async def readyz():
-    return {"status": "ready"}
+    return {"status": "ready", **runtime_status()}
 
 
 @app.post("/api/analyze")
@@ -283,6 +265,8 @@ async def analyze(request: Request, file: UploadFile = File(...)):
             "pipeline_time_seconds": report_json.get("pipeline_time_seconds", 0),
             "fallback_triggered": report_json.get("fallback_triggered", False),
             "degraded": result.get("degraded", False),
+            "mode": result.get("runtime", {}).get("mode", "unknown"),
+            "detection_available": result.get("runtime", {}).get("detection_available", False),
         },
         "agent_logs": result.get("agent_logs", []),
         "request_id": result.get("request_id", ""),

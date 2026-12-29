@@ -2,15 +2,32 @@
 
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # .env lives at project root (docker-compose auto-loads it).
 # Path from this file: backend/app/config.py -> ../../.env
 _env_file = str(Path(__file__).resolve().parents[2] / ".env")
 
+_CREDENTIAL_FIELDS = (
+    "sightengine_api_user", "sightengine_api_secret", "google_api_key",
+    "router_api_key", "router_fallback2_api_key", "router_fallback3_api_key",
+    "primary_api_key", "fallback1_api_key",
+    "report_fallback2_api_key", "report_fallback3_api_key",
+    "groq_api_key", "tavily_api_key",
+)
+
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=_env_file, env_file_encoding="utf-8")
+    model_config = SettingsConfigDict(
+        env_file=_env_file,
+        env_file_encoding="utf-8",
+        # Unknown names in .env (e.g. a removed provider) must not stop startup.
+        extra="ignore",
+    )
+
+    # ── Offline mode: never call an external service ─────────────────────
+    offline_mode: bool = False
 
     # ── Sightengine (Analysis Primary — REST API) ─────────────────────────
     sightengine_api_user: str = ""
@@ -21,20 +38,20 @@ class Settings(BaseSettings):
     google_api_key: str = ""
 
     # ── Router Agent — Primary (Groq) ──────────────────────────────────
-    router_model: str = "groq/llama-3.3-70b-versatile"
+    router_model: str = "groq/openai/gpt-oss-120b"
     router_api_key: str = ""
     router_endpoint: str = "https://api.groq.com/openai/v1"
 
     # ── Router Agent — Fallback 1 (Gemini) ─────────────────────────────
-    router_fallback1_model: str = "gemini-2.5-flash"
+    router_fallback1_model: str = "gemini-3.5-flash-lite"
 
     # ── Router Agent — Fallback 2 (NVIDIA Omni) ────────────────────────
     router_fallback2_model: str = "nvidia_nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
     router_fallback2_api_key: str = ""
     router_fallback2_endpoint: str = "https://integrate.api.nvidia.com/v1"
 
-    # ── Router Agent — Fallback 3 (NVIDIA Nano) ────────────────────────
-    router_fallback3_model: str = "nvidia_nim/nvidia/nemotron-nano-12b-v2-vl"
+    # ── Router Agent — Fallback 3 (NVIDIA Super VL) ────────────────────────
+    router_fallback3_model: str = "nvidia_nim/nvidia/nemotron-3.5-super-vl-120b-a12b"
     router_fallback3_api_key: str = ""
     router_fallback3_endpoint: str = "https://integrate.api.nvidia.com/v1"
 
@@ -44,27 +61,27 @@ class Settings(BaseSettings):
     primary_api_key: str = ""
     primary_endpoint: str = "https://integrate.api.nvidia.com/v1"
 
-    # ── Analysis Agent — Fallback 2 (NVIDIA Nemotron Nano 12B VL via LiteLlm) ─
-    fallback1_model: str = "nvidia_nim/nvidia/nemotron-nano-12b-v2-vl"
+    # ── Analysis Agent — Fallback 2 (NVIDIA Nemotron 3.5 Super VL via LiteLlm) ─
+    fallback1_model: str = "nvidia_nim/nvidia/nemotron-3.5-super-vl-120b-a12b"
     fallback1_api_key: str = ""
     fallback1_endpoint: str = "https://integrate.api.nvidia.com/v1"
 
     # ── Analysis Agent — Fallback 3 (Gemini — only if ENABLE_GEMINI_FALLBACK) ─
-    fallback2_model: str = "gemini-2.5-flash"
+    fallback2_model: str = "gemini-3.5-flash-lite"
 
     # ── Report Agent — Primary (Groq) ─────────────────────────────────────
-    report_model: str = "groq/llama-3.3-70b-versatile"
+    report_model: str = "groq/openai/gpt-oss-120b"
 
     # ── Report Agent — Fallback 1 (Gemini) ────────────────────────────────
-    report_fallback1_model: str = "gemini-2.5-flash"
+    report_fallback1_model: str = "gemini-3.5-flash-lite"
 
     # ── Report Agent — Fallback 2 (NVIDIA Omni) ───────────────────────────
     report_fallback2_model: str = "nvidia_nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
     report_fallback2_api_key: str = ""
     report_fallback2_endpoint: str = "https://integrate.api.nvidia.com/v1"
 
-    # ── Report Agent — Fallback 3 (NVIDIA Nano) ───────────────────────────
-    report_fallback3_model: str = "nvidia_nim/nvidia/nemotron-nano-12b-v2-vl"
+    # ── Report Agent — Fallback 3 (NVIDIA Super VL) ───────────────────────────
+    report_fallback3_model: str = "nvidia_nim/nvidia/nemotron-3.5-super-vl-120b-a12b"
     report_fallback3_api_key: str = ""
     report_fallback3_endpoint: str = "https://integrate.api.nvidia.com/v1"
 
@@ -107,10 +124,25 @@ class Settings(BaseSettings):
     injection_detection_enabled: bool = True
 
     # ── Supervisor Agent — Gemini (native ADK string, not LiteLlm) ─────────
-    supervisor_model: str = "gemini-2.5-flash"
+    supervisor_model: str = "gemini-3.5-flash-lite"
+    # Text-only fallback, used when the supervisor model is unavailable or fails.
+    supervisor_fallback_model: str = "groq/openai/gpt-oss-120b"
 
     # ── Logging ──────────────────────────────────────────────────────────
     log_level: str = "INFO"
+
+    @field_validator(*_CREDENTIAL_FIELDS)
+    @classmethod
+    def _blank_placeholders(cls, value: str) -> str:
+        """Treat untouched template values as "not set".
+
+        Without this, YOUR_GROQ_KEY (or an inline comment after an empty value)
+        looks like a real key and the app calls providers that cannot succeed.
+        """
+        value = value.strip()
+        if value.startswith("#") or value.upper().startswith("YOUR_"):
+            return ""
+        return value
 
 
 settings = Settings()

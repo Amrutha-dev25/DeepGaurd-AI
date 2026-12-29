@@ -1,4 +1,5 @@
 import { SampleMedia, AnalysisOverlay, BackendAnalysisResponse } from '../types';
+import { classifyVerdict, safeConfidence } from './verdict';
 
 const API_BASE = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE || 'http://localhost:8000';
 
@@ -21,24 +22,7 @@ export async function analyzeMedia(file: File): Promise<SampleMedia> {
   const mimeType = file.type;
   const type = mimeType.startsWith('video/') ? 'video' : 'image';
 
-  let suspectClass: 'Real' | 'Fake' | 'Inconclusive';
-  let risk: 'Low' | 'Medium' | 'High';
-  let category: string;
-
-  const v = data.verdict;
-  if (v === 'inconclusive' || v === 'error') {
-    suspectClass = 'Inconclusive';
-    risk = 'Medium';
-    category = v === 'error' ? 'Analysis Error' : 'Inconclusive Result';
-  } else if (v === 'fake') {
-    suspectClass = 'Fake';
-    risk = 'High';
-    category = 'Suspected Manipulation';
-  } else {
-    suspectClass = 'Real';
-    risk = 'Low';
-    category = 'Authentic Record';
-  }
+  const { suspectClass, risk, category, recognised } = classifyVerdict(data.verdict);
 
   const findings: string[] = [];
 
@@ -102,7 +86,7 @@ export async function analyzeMedia(file: File): Promise<SampleMedia> {
     type,
     mimeType,
     class: suspectClass,
-    confidence: data.confidence,
+    confidence: recognised ? safeConfidence(data.confidence) : 0,
     risk,
     findings: findings.length > 0 ? findings : ['No forensic data available.'],
     explanation: data.analysis_summary || data.explanation || 'Forensic analysis completed.',

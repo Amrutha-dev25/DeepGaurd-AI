@@ -29,6 +29,9 @@ def search_web(query: str, num_results: int = 5) -> dict[str, Any]:
     results: list[dict[str, str]] = []
     api_key = getattr(settings, "tavily_api_key", "")
 
+    if settings.offline_mode:
+        return {"results": [], "total_results": 0, "note": "Web search disabled — OFFLINE_MODE is on."}
+
     if not api_key:
         return {
             "results": [],

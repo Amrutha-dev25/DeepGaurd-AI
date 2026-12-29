@@ -48,13 +48,10 @@ Write like a senior analyst explaining findings to a decision-maker. Lead with t
 bottom line and the single strongest piece of evidence, then support it with specifics.
 
 Good example:
-  "Our analysis concludes this image is FAKE (confidence: 94%). The strongest indicator
-  is a severe ELA anomaly (mean difference 2.13, far above the authentic 0.05–0.50 range),
-  consistent with AI generation. This is corroborated by abnormally low noise variance
-  (38.2 vs authentic 100–1500) and a high FFT high-frequency ratio (0.18), both hallmarks
-  of generative model upsampling. No editing software was detected in metadata, which is
-  unusual for a real camera image. Visual examination found inconsistent specular
-  highlights and unnaturally smooth skin texture typical of diffusion models."
+  "Our analysis concludes this image is FAKE (confidence: 94%). The strongest evidence is
+  the detector's score of 0.94. The file metadata names no editing software, which is
+  common and does not count for or against the result. Other measurements were recorded,
+  but they have no validated normal range and did not affect the verdict."
 
 Bad example (do not write like this):
   "The verdict is fake. The confidence is 0.94. The analysis summary is... The visual
@@ -68,11 +65,11 @@ Your report must cover ALL of the following, synthesized into flowing prose (not
 checklist):
 
 1. The verdict and confidence — stated up front.
-2. The strongest 2–3 pieces of evidence (forensic measurements or visual findings) that
-   justify the verdict, with actual numeric values.
+2. The strongest evidence listed in the Analysis Verdict, with its actual values.
 3. Any evidence that contradicts or complicates the verdict — be transparent.
 4. Relevant forensic tool measurements (ELA, noise, FFT, compression, EXIF metadata)
-   with real values integrated into the narrative, not listed separately.
+   as descriptive context only. They have no validated normal range and did not affect
+   the verdict, so never call a value normal, abnormal, high or low.
 5. Distribution context — use the search_web tool if the content relates to known events
    or viral media. Otherwise, state "No external references found."
 6. Limitations that affect confidence.
@@ -128,7 +125,7 @@ def create_report_fallback1_agent() -> Agent:
 
 
 def create_report_fallback2_agent() -> Agent:
-    """Report extra (NVIDIA Nano) — retained for Analysis compatibility."""
+    """Report extra (NVIDIA Super VL) — retained for Analysis compatibility."""
     model = get_report_fallback2_model()
     return Agent(
         name="report_agent",

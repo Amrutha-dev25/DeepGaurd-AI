@@ -4,10 +4,10 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white" alt="Python 3.11+">
-  <img src="https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white" alt="FastAPI">
+  <img src="https://img.shields.io/badge/FastAPI-0.136-009688?logo=fastapi&logoColor=white" alt="FastAPI">
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white" alt="React 19">
   <img src="https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white" alt="TypeScript">
-  <img src="https://img.shields.io/badge/Google%20ADK-0.4-4285F4?logo=google&logoColor=white" alt="Google ADK">
+  <img src="https://img.shields.io/badge/Google%20ADK-2.2-4285F4?logo=google&logoColor=white" alt="Google ADK">
   <img src="https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white" alt="Docker">
   <img src="https://img.shields.io/badge/Cloud%20Run-4285F4?logo=googlecloud&logoColor=white" alt="Cloud Run">
   <img src="https://img.shields.io/badge/Vercel-000000?logo=vercel&logoColor=white" alt="Vercel">
@@ -98,8 +98,8 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    P1[Groq<br/>Llama 3.3-70B] -->|fail| P2[NVIDIA NIM<br/>Omni Llama]
-    P2 -->|fail| P3[Gemini 2.5 Flash<br/>* conditional]
+    P1[Groq<br/>gpt-oss-120b] -->|fail| P2[NVIDIA NIM<br/>Nemotron Omni]
+    P2 -->|fail| P3[Gemini 3.5 Flash-Lite<br/>* conditional]
     P3 -->|fail| P4[Deterministic<br/>Rule-based]
     style P1 fill:#f7931e,color:#fff
     style P2 fill:#76b900,color:#fff
@@ -118,11 +118,11 @@ flowchart TD
     GATE -->|clear direction + corroboration| CONV[CONCLUDE]
     GATE -->|conflict / uncertainty| SUP[Supervisor Agent<br/>Bounded Loop 1-2 rounds]
     SUP -->|CONCLUDE| CONV
-    SUP -->|GET_SECOND_OPINION| A2[NVIDIA NIM<br/>Omni Llama]
+    SUP -->|GET_SECOND_OPINION| A2[NVIDIA NIM<br/>Nemotron Omni]
     SUP -->|INCONCLUSIVE_STOP| INC[Inconclusive]
     A1 -->|fail| A2
-    A2 -->|fail| A3[NVIDIA NIM<br/>Nano Llama]
-    A3 -->|fail| A4[Gemini 2.5 Flash<br/>* conditional]
+    A2 -->|fail| A3[NVIDIA NIM<br/>Nemotron 3.5 Super VL]
+    A3 -->|fail| A4[Gemini 3.5 Flash-Lite<br/>* conditional]
     A4 -->|fail| INC
     A2 --> GATE
     A3 --> GATE
@@ -174,11 +174,11 @@ deepguard-ai/
 | Category | Technology | Purpose |
 |----------|-----------|---------|
 | **Language** | Python 3.11+ | Backend runtime |
-| **Web Framework** | FastAPI 0.115 | REST API server |
-| **Agent Framework** | Google ADK 0.4 | Multi-agent orchestration |
-| **LLM Providers** | Groq (Llama 3.3-70B) | Router & Report primary LLM |
-| **LLM Providers** | NVIDIA NIM (Omni + Nano) | Fallback LLM inference |
-| **LLM Providers** | Gemini 2.5 Flash | Conditional fallback LLM |
+| **Web Framework** | FastAPI 0.136 | REST API server |
+| **Agent Framework** | Google ADK 2.2 | Multi-agent orchestration |
+| **LLM Providers** | Groq (gpt-oss-120b) | Router & Report primary LLM |
+| **LLM Providers** | NVIDIA NIM (Nemotron Omni + Super VL) | Fallback LLM inference |
+| **LLM Providers** | Gemini 3.5 Flash-Lite | Conditional fallback LLM |
 | **Analysis API** | Sightengine | Deepfake/genAI REST API |
 | **Forensics** | OpenCV, Pillow (PIL) | Image processing & CV tools |
 | **Reports** | fpdf2 | PDF generation |
@@ -200,40 +200,80 @@ deepguard-ai/
 - **Python 3.11+** installed ([download](https://python.org))
 - **uv** package manager: `pip install uv` or `curl -LsSf https://astral.sh/uv/install.sh | sh`
 - **Node.js 20+** (for frontend)
-- A **Sightengine** account (free tier) — get API credentials at [sightengine.com](https://sightengine.com)
+- Optional: a **Sightengine** account, needed for real or fake verdicts — get API credentials at [sightengine.com](https://sightengine.com)
 
 ### Setup Steps
 
+All commands start from the `deepguard-ai/` folder. API keys are optional: without them the app starts in [offline mode](#offline-and-degraded-mode).
+
+**1. Clone and install**
+
 ```bash
-# 1. Clone the repository
-git clone https://github.com/your-org/deepguard-ai.git
-cd deepguard-ai
-
-# 2. Install Python dependencies
+git clone https://github.com/Amrutha-dev25/DeepGaurd-AI.git
+cd DeepGaurd-AI/deepguard-ai
 uv sync
-
-# 3. Configure environment variables
-cp .env.example .env
-# Edit .env with your API keys:
-#   SIGHTENGINE_API_USER=your_user
-#   SIGHTENGINE_API_SECRET=your_secret
-#   GROQ_API_KEY=gsk_your_key
-#   PRIMARY_API_KEY=your_api_key
-
-# 4. Start the backend (from the backend/ directory)
-cd backend
-uv run uvicorn app.api:app --reload --port 8000
-
-# 5. In a separate terminal — start the frontend
-cd frontend
-npm install
-npm run dev
-
-# 6. Verify the backend is running
-curl http://localhost:8000/health
 ```
 
-> **Expected response:** `{"status": "ok"}`
+`uv sync` creates `.venv` and installs the exact versions in `uv.lock`. It also **removes** packages that are not listed there. If your existing `.venv` holds packages you added by hand, rename it first (`Rename-Item .venv .venv-old` in PowerShell, `mv .venv .venv-old` elsewhere). No `.pth` file or manual `pip install` is needed.
+
+**2. Create the settings file (optional)**
+
+| Windows PowerShell | Linux / macOS |
+|---|---|
+| `Copy-Item .env.example .env` | `cp .env.example .env` |
+
+The app reads only `deepguard-ai/.env`. Never commit it.
+
+**3. Start the backend**
+
+```bash
+cd backend
+uv run uvicorn app.api:app --reload --port 8000
+```
+
+**4. Start the frontend** in a second terminal
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Open http://localhost:3000. The upload page is **Test**.
+
+**5. Check the backend**
+
+| Windows PowerShell | Linux / macOS |
+|---|---|
+| `Invoke-RestMethod http://localhost:8000/health/ready` | `curl http://localhost:8000/health/ready` |
+
+The reply names the current mode and which provider stages are configured. It never contains key values.
+
+### Environment Variables
+
+None are required to start. To get real or fake verdicts you need Sightengine, or a vision model plus a supervisor.
+
+| Variable | Needed for |
+|---|---|
+| `SIGHTENGINE_API_USER`, `SIGHTENGINE_API_SECRET` | Detection. This is the only actual deepfake detector in the project |
+| `GROQ_API_KEY` | Router, report text, and the text-only supervisor fallback |
+| `PRIMARY_API_KEY`, `FALLBACK1_API_KEY` | NVIDIA vision models (second opinions) |
+| `GOOGLE_API_KEY` | Gemini supervisor and vision fallback |
+| `TAVILY_API_KEY` | Web search in the report agent |
+| `OFFLINE_MODE` | `true` blocks every external call, even when keys are set |
+| `*_MODEL` | Model for each stage. Defaults are in `backend/app/config.py` |
+
+Model names start with `groq/`, `nvidia_nim/` or `gemini`. Any other name is reported at startup and skipped. Providers withdraw models regularly, so an old name in your `.env` can stop working.
+
+### Offline and Degraded Mode
+
+| Mode | When | What you get |
+|---|---|---|
+| `offline` | No keys, or `OFFLINE_MODE=true` | Hashes, metadata, forensic measurements and images. The verdict is always `inconclusive` with confidence 0 |
+| `degraded` | Some providers are missing | Whatever the configured providers can do |
+| `full` | Every stage has a configured provider | The complete pipeline. This checks settings, not whether the keys work |
+
+**There is no local deepfake detector.** Offline mode never judges whether media is real or fake.
 
 ### API Endpoints
 
@@ -248,9 +288,10 @@ curl http://localhost:8000/health
 ### Running Tests
 
 ```bash
-cd backend
-uv run pytest tests/ -v
+uv run pytest
 ```
+
+Tests run offline and ignore the keys in your `.env`. Passing tests do not show that any provider works. Set `RUN_LIVE_TESTS=1` to let the pipeline and end-to-end tests use the keys in your `.env`. That spends API quota.
 
 ---
 
@@ -273,8 +314,10 @@ uv run pytest tests/ -v
 | **Overall Accuracy** | **65%** |
 | Image Accuracy | 100% |
 | Video Accuracy | 30% |
-| Dataset Size | TBD |
+| Dataset Size | 20 files (10 images, 10 videos) |
 
+> These figures were recorded before the default models changed and have not been measured again. Twenty files is too few to estimate real accuracy.
+>
 > **⚠️ Known Limitation:** Video accuracy (30%) is significantly lower than image accuracy due to temporal inconsistencies and frame-to-frame analysis challenges. See [eval_dataset/results.md](eval_dataset/results.md) for detailed evaluation data.
 
 ---
@@ -305,7 +348,7 @@ Contributions are welcome! To get started:
 4. **Push to the branch**: `git push origin feature/your-feature`
 5. **Open a Pull Request**
 
-Please ensure your code passes existing tests (`uv run pytest tests/ -v`) and follows the project's coding conventions. For major changes, open an issue first to discuss what you'd like to change.
+Please ensure your code passes existing tests (`uv run pytest`) and follows the project's coding conventions. For major changes, open an issue first to discuss what you'd like to change.
 
 ---
 

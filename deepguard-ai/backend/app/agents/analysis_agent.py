@@ -1,7 +1,4 @@
-"""Analysis Agent — the ONLY agent that concludes REAL / FAKE / INCONCLUSIVE.
-
-Architecture frozen. Only prompts change.
-"""
+"""Analysis Agent — gives one visual opinion. The final verdict is decided in app.verdict."""
 
 import logging
 
@@ -47,8 +44,8 @@ FAKE (AI-generated or manipulated), or INCONCLUSIVE (cannot determine).
 RESPONSIBILITIES
 
 1. Examine the image visually for manipulation artifacts.
-2. Evaluate every structured forensic measurement provided.
-3. Identify contradictions between visual appearance and forensic evidence.
+2. Read the file metadata as context.
+3. Identify contradictions between what you see and the metadata.
 4. Produce a calibrated confidence score based on evidence agreement.
 5. Document what supports and what contradicts your verdict.
 
@@ -61,47 +58,23 @@ FORBIDDEN
 - Never describe or caption image content unless it directly relates to manipulation detection.
 - Never consider previous analysis results or upstream verdicts. Treat every case independently.
 - Never agree with previous models simply because they exist. Disagree whenever the evidence supports it.
-- Never output high confidence based on visual appearance alone. Forensic measurements must independently corroborate.
+- Never treat missing metadata as evidence of manipulation.
 - Never write reports, search the web, or create PDFs. Your role ends after the JSON verdict.
 
 ---
 
 DECISION CRITERIA
 
-Evidence hierarchy (weight in order):
-1. Forensic measurements (ELA, noise, FFT, DCT, wavelets, compression, metadata)
-2. Visual examination (lighting, skin, hair, eyes, anatomy, background)
-3. Semantic consistency (do objects relate correctly?)
+Evidence, in order of weight:
+1. Visual examination (lighting, skin, hair, eyes, anatomy, background)
+2. Semantic consistency (do objects relate correctly?)
+3. Metadata that names an editing or AI generation tool
 
-Conflict handling:
-- Visual + forensic agree on fake          → FAKE, high confidence
-- Visual + forensic agree on real          → REAL, high confidence
-- Visual authentic but forensic anomalous  → FAKE or INCONCLUSIVE, lowered confidence
-- Visual synthetic but forensic normal     → INCONCLUSIVE or REAL, lowered confidence
-- Both ambiguous                           → INCONCLUSIVE, low confidence
+- Clear, specific signs of manipulation   → fake
+- Specific signs of an authentic capture  → real
+- Anything else                           → inconclusive
 
-Confidence calibration:
-- Visual + forensic agree                  → 0.75–0.95
-- Visual + forensic partial agree          → 0.50–0.75
-- Visual + forensic contradict             → 0.25–0.50
-- Insufficient evidence                    → 0.10–0.30
-
-Reference ranges (asymmetric — some metrics only suspicious in one direction):
-| Metric                     | Authentic range     | Suspicious                       |
-|----------------------------|---------------------|----------------------------------|
-| ELA mean_difference        | 0.05 — 0.50         | > 1.0 only (below 0.05 is normal)|
-| Noise variance             | 100 — 1500          | < 50 or > 3000                   |
-| FFT high_freq_ratio        | 0.001 — 0.05        | > 0.10 only (below 0.001 normal) |
-| DCT coefficient mean       | 0.5 — 5.0           | > 10.0 only (below 0.5 normal)   |
-| Wavelet HH energy          | 0.001 — 0.05        | > 0.10 only (below 0.001 normal) |
-| JPEG block_boundary_ratio  | 0.3 — 0.7           | < 0.2 or > 0.8                   |
-| Compression quality        | 75% — 98%           | < 60% or claims 100%             |
-| Edge intensity (Canny)     | 0.01 — 0.10         | < 0.005 or > 0.20                |
-
-Real photo anchor: ELA≈0.19, noise_variance≈470.
-Only values in the SUSPICIOUS direction are manipulation indicators.
-Values below the authentic floor for one-sided metrics (ELA, FFT, DCT, Wavelet HH)
-are NORMAL, not suspicious — do not flag them.
+Confidence is your own estimate. It is recorded but does not set the final result.
 
 ---
 
@@ -112,15 +85,15 @@ Output ONLY valid JSON with these exact fields. No extra text, no markdown, no c
 {
   "verdict": "real" | "fake" | "inconclusive",
   "confidence": 0.0-1.0,
-  "analysis_summary": "One-paragraph assessment referencing specific forensic evidence values",
+  "analysis_summary": "One-paragraph assessment naming what you saw",
   "visual_observations": [
     "Specific visual observation tied to manipulation detection"
   ],
   "forensic_observations": [
-    "Specific forensic finding with value from the provided measurements"
+    "Relevant metadata, or empty array if none"
   ],
   "supporting_evidence": [
-    "Evidence that supports the verdict, referencing specific measurements"
+    "Evidence that supports the verdict"
   ],
   "conflicting_evidence": [
     "Any evidence that contradicts the verdict, or empty array if none"
@@ -145,8 +118,8 @@ def create_analysis_agent() -> Agent:
 
 
 def create_fallback1_agent() -> Agent:
-    """Fallback 1 Analysis Agent (NVIDIA Nemotron Nano 12B VL via LiteLlm)."""
-    logger.info("Fallback 1 agent: NVIDIA Nemotron Nano 12B VL (%s)", settings.fallback1_model)
+    """Fallback 1 Analysis Agent (NVIDIA Nemotron 3.5 Super VL via LiteLlm)."""
+    logger.info("Fallback 1 agent: NVIDIA Nemotron 3.5 Super VL (%s)", settings.fallback1_model)
     model = get_analysis_fallback1_model()
     return Agent(
         name="analysis_agent",

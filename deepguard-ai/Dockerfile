@@ -13,23 +13,14 @@ RUN apt-get update && apt-get install -y \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
-# ── Install uv (fast Python package installer) ─────────────────────
-RUN curl -LsSf https://astral.sh/uv/install.sh | sh
-ENV PATH="/root/.local/bin:${PATH}"
+# ── Install uv (version that wrote uv.lock) ─────────────────────────
+RUN pip install --no-cache-dir uv==0.11.32
 
-# ── Copy dependency manifests (cache layer) ───────────────────────
-COPY pyproject.toml uv.lock* ./
-
-# ── Install production dependencies ───────────────────────────────
-RUN uv pip install --system \
-    fastapi uvicorn[standard] python-multipart slowapi \
-    pydantic-settings \
-    aiohttp httpx \
-    opencv-python-headless pillow numpy \
-    exifread imagehash python-magic fpdf2 \
-    "google-adk[gcp]>=2.0.0,<3.0.0" \
-    opentelemetry-instrumentation-google-genai \
-    python-dotenv
+# ── Install locked production dependencies ────────────────────────
+WORKDIR /app
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
+ENV PATH="/app/.venv/bin:${PATH}"
 
 # ── Copy application code ─────────────────────────────────────────
 COPY backend/ /app/backend/

@@ -183,7 +183,7 @@ class TestGuardrails:
 
     def test_schema_analysis_valid(self):
         from app.guardrails.schema import validate_analysis_output
-        result = validate_analysis_output('{"verdict":"real","confidence":0.9,"evidence":"Looks authentic"}')
+        result = validate_analysis_output('{"verdict":"real","confidence":0.9,"analysis_summary":"Looks authentic"}')
         assert result["valid"] is True
 
     def test_schema_analysis_rejects_bad_verdict(self):
@@ -237,14 +237,14 @@ class TestADKAgents:
         from app.config import settings
         agent = create_analysis_agent()
         assert agent.name == "analysis_agent"
-        assert settings.primary_model in str(agent.model)
+        assert agent.model.model == settings.primary_model
 
     def test_fallback1_agent_created(self):
         from app.agents.analysis_agent import create_fallback1_agent
         from app.config import settings
         agent = create_fallback1_agent()
         assert agent.name == "analysis_agent"
-        assert settings.fallback1_model in str(agent.model)
+        assert agent.model.model == settings.fallback1_model
 
     def test_gemini_fallback_agent_created(self):
         from app.agents.analysis_agent import create_gemini_fallback_agent
@@ -398,10 +398,10 @@ class TestConfig:
         from app.config import Settings
         s = Settings(_env_file="")  # test defaults, not .env overrides
         assert s.primary_model == "nvidia_nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
-        assert s.router_model == "groq/llama-3.3-70b-versatile"
-        assert s.report_model == "groq/llama-3.3-70b-versatile"
-        assert s.fallback1_model == "nvidia_nim/nvidia/nemotron-nano-12b-v2-vl"
-        assert s.fallback2_model == "gemini-2.5-flash"
+        assert s.router_model == "groq/openai/gpt-oss-120b"
+        assert s.report_model == "groq/openai/gpt-oss-120b"
+        assert s.fallback1_model == "nvidia_nim/nvidia/nemotron-3.5-super-vl-120b-a12b"
+        assert s.fallback2_model == "gemini-3.5-flash-lite"
         assert s.enable_gemini_fallback is False
         assert s.image_target_size == 384
         assert s.rate_limit_per_minute == 20

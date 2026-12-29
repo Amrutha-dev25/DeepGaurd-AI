@@ -33,7 +33,7 @@ export interface FrameAnalysisEntry {
   frame_index: number;
   verdict: string;
   confidence: number;
-  raw_prob: number;
+  raw_prob: number | null;
   summary: string;
 }
 

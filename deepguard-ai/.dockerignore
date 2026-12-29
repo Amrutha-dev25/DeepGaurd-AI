@@ -1,0 +1,17 @@
+# Keep secrets, local environments and large files out of the build context.
+.env
+.env.*
+.git
+.venv*
+**/__pycache__
+**/.pytest_cache
+**/node_modules
+DEEPGUARD
+DEEPGUARD.zip
+eval_dataset
+frontend
+logs
+backend/logs
+backend/app/logs
+backend/app/uploads
+backend/tests
