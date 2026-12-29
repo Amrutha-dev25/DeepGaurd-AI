@@ -1,63 +1,91 @@
-# `app/` — FastAPI Backend Application
-
-The core Python package that contains all backend logic — API layer, ADK agents, forensic tools, providers, guardrails, preprocessing, and services.
-
-## Layout
+# `app/`: backend package
 
 ```
 app/
-├── api.py              # FastAPI entry point (routes, CORS, rate limiting, logging)
-├── config.py           # Pydantic Settings from .env (all runtime config)
-├── runner.py           # ADK orchestrator (pipeline + fallback chains)
-├── agents/             # ADK agent definitions + provider factory
-├── guardrails/         # Input validation, injection detection, schema enforcement
-├── preprocessing/      # Image/video computer vision pipelines
-├── providers/          # Sightengine REST API client
-├── services/           # Report builder, PDF generator, audit logger
-├── tools/              # Forensic analysis tools (10 tools)
-├── results/            # Generated report output directory
-└── uploads/            # Uploaded media files (temporary)
+├── __init__.py          Empty on purpose: importing settings does not start the server
+├── api/                 HTTP only
+│   ├── main.py          FastAPI app, logging, CORS, rate limiting
+│   ├── routes.py        Health routes and POST /api/analyze
+│   ├── uploads.py       Upload folder, type detection, integrity check
+│   └── responses.py     Shapes the public JSON response
+├── core/                Imports nothing else from app
+│   ├── config.py        All settings, read from deepguard-ai/.env
+│   └── verdict.py       The only place opinions become a verdict
+├── media/               Uploads: checks, frames, metadata, hashes
+│   ├── validation.py    Extension, size, magic bytes, zip bomb, integrity
+│   ├── injection.py     Suspicious text check and redaction
+│   ├── frames.py        Video frames
+│   ├── exif.py          EXIF metadata
+│   └── hashing.py       SHA-256 and perceptual hash
+├── forensics/           Measurements only, no judgement
+│   ├── ela.py, fft.py, noise.py, jpeg.py, clone.py, temporal.py, faces.py
+│   ├── collector.py     Runs them all: collect_forensic_context()
+│   ├── image_pipeline.py, video_pipeline.py
+│   ├── trace_output.py  Debug printing
+│   └── confidence_fusion.py   Not used; kept for reference
+├── detectors/           Services that score media
+│   ├── sightengine.py   Sightengine client and thresholds
+│   └── video_frames.py  Combines the scores of several frames
+├── llm/                 Language model access
+│   ├── provider_factory.py   Builds models, reports availability
+│   ├── agent_runner.py  One isolated, time-limited agent call
+│   ├── json_output.py   Finds JSON in a reply
+│   └── schema.py, moderation.py   Output checks; used only by tests
+├── investigator/        Runs the case
+│   ├── pipeline.py      run_pipeline(): the whole request
+│   ├── routing.py, router_agent.py       Router stage
+│   ├── analysis.py, analysis_agent.py    Detector and supervisor loop
+│   ├── supervisor_agent.py               Decides when to stop
+│   ├── evidence.py      Evidence table helpers
+│   ├── prompts.py       Prompt text
+│   └── agent_set.py     Creates the agents
+└── reporting/           Output
+    ├── report_agent.py, report_runner.py, search.py   Report text
+    ├── report_service.py, pdf_service.py              JSON, Markdown, PDF
+    ├── result.py        Final result and audit entry
+    └── audit_service.py Hash-chained audit log
 ```
 
-## Key Files
+`uploads/` is created at runtime and holds a file only while it is being analysed.
 
-| File | Role |
-|------|------|
-| `api.py` | Thin FastAPI layer — no business logic. Routes, CORS, rate limiting, logging setup. |
-| `config.py` | Single source of truth for all environment configuration via `pydantic-settings`. |
-| `runner.py` | ADK orchestrator — runs the 4-agent pipeline (Router → Analysis → Supervisor → Report) with full fallback chains per stage and a bounded Supervisor investigation loop. |
-
-## Execution Flow
+## Request flow
 
 ```
 POST /api/analyze
-  → api.py (validate, check injection)
-    → runner.run_pipeline()
-      → Security Layer → Preprocessing → Forensic Context
-        → Router Agent (classify media)
-          → Analysis Agent (Sightengine + LLM fallback → initial verdict)
-            → Evidence Sufficiency Gate (CONCLUDE fast path / enter loop)
-              → Supervisor Agent (bounded max-2-round investigation loop)
-                → CONCLUDE → Report Agent (generate narrative report)
-                → GET_SECOND_OPINION → another Analysis round with specific capability
-                → INCONCLUSIVE_STOP → Report Agent
-                  → Output Assembly (JSON + Markdown + PDF + audit)
+  api/routes.py               check name, size, type and integrity
+  investigator/pipeline.py    run the case
+    media, forensics          validate, measure, hash
+    investigator/routing.py   router agent (its answer does not change the route)
+    investigator/analysis.py  Sightengine; below 0.80, up to 3 supervisor rounds
+    core/verdict.py           decide the verdict in code
+    reporting/                report text, JSON, PDF, audit entry
+  api/responses.py            build the response
 ```
 
-## Dependencies
+## Import rules
 
-- **Framework**: FastAPI, Uvicorn, SlowAPI (rate limiting)
-- **ADK**: google-adk (4 agents with session isolation; Supervisor drives investigation loop)
-- **Computer Vision**: OpenCV, Pillow, NumPy
-- **Forensics**: exifread, imagehash, python-magic
-- **PDF**: fpdf2
-- **HTTP**: aiohttp (Sightengine), httpx (LiteLLM transport)
+`tests/unit/test_architecture.py` enforces these, and that there are no circular imports.
 
-## Extension Points
+| Package | May import from |
+|---|---|
+| `core` | nothing |
+| `media`, `detectors`, `llm` | `core` |
+| `forensics` | `core`, `media` |
+| `reporting` | `core`, `llm` |
+| `investigator` | everything except `api` |
+| `api` | `core`, `media`, `llm`, `investigator` |
 
-- **Add a forensic tool**: create `tools/your_tool.py`, add to `collect_forensic_context()` in `tools/forensics.py`
-- **Add a provider**: add config field in `config.py`, create provider client in `providers/`, add fallback entry in `runner.py`
-- **Add a guardrail**: add function to `guardrails/validation.py` or `guardrails/injection.py`, call from `api.py`
-- **Add a report format**: add service in `services/`, call from `runner.py` output assembly
+## Where to add things
 
-See [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md) for detailed flow.
+| To add | Do this |
+|---|---|
+| A measurement | New file in `forensics/`, then call it in `collector.py` |
+| A detector | New file in `detectors/`, then use it in `investigator/analysis.py` |
+| A language model provider | `llm/provider_factory.py` and `core/config.py` |
+| An upload check | `media/validation.py` |
+| A route | `api/routes.py` |
+
+## Things to know
+
+- **Sightengine is the only real detector.** Language models give opinions, and the measurements in `forensics/` have no validated normal range.
+- **`forensics/ela.py` and `fft.py` are not copies of the versions in `image_pipeline.py`.** The first set measures the full-size image; the second makes 384-pixel diagnostic pictures. Their numbers differ.

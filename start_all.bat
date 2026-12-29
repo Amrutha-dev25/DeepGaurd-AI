@@ -31,7 +31,7 @@ echo ==========================================
 echo Starting all services...
 echo ==========================================
 echo Backend  : http://127.0.0.1:8000
-echo Frontend : http://localhost:5173
+echo Frontend : http://localhost:3000
 echo ADK      : http://127.0.0.1:8001
 echo.
 pause

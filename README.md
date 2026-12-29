@@ -2,34 +2,32 @@
 
 Multi-agent deepfake media forensics system.
 
-- **3 ADK agents** — Router, Analysis, Report
+- **4 ADK agents** — Router, Analysis, Supervisor, Report
 - **Sightengine REST API** for primary analysis
-- **NVIDIA NIM fallback** (Nemotron Omni → Nemotron Nano)
+- **NVIDIA NIM fallback** (Nemotron Omni → Nemotron 3.5 Super VL)
 - **Groq LLM** for routing and report generation
 - **FastAPI** backend with async upload pipeline
 - **React** frontend with real-time results
 
 ## Quick start
 
+Needs Python 3.11+, [uv](https://docs.astral.sh/uv/) and Node.js 20+. API keys are optional.
+
 ```bash
-# Create/activate venv
 cd deepguard-ai
-uv venv .venv
-.venv\Scripts\activate
 uv sync
 
-# Copy env and fill in API keys
-copy ..\.env.example ..\.env
-
-# Run backend
+# Backend
 cd backend
 uv run uvicorn app.api:app --reload --port 8000
 
-# Run frontend (separate terminal)
+# Frontend (second terminal, from deepguard-ai/)
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
+
+Without keys the app runs in offline mode: it measures files but cannot judge whether they are real or fake. There is no local deepfake detector. For keys, Windows and Linux/macOS commands, and modes, see [deepguard-ai/README.md](deepguard-ai/README.md#-installation).
 
 ## Docker
 
@@ -38,7 +36,9 @@ docker compose up --build
 ```
 
 - Backend: http://localhost:8000
-- Frontend: http://localhost:5173
+- Frontend: http://localhost:3000
+
+Needs Docker Compose 2.24 or newer. It reads `deepguard-ai/.env` if that file exists.
 
 ## Docs
 
@@ -48,10 +48,10 @@ See [deepguard-ai/docs/](deepguard-ai/docs/) for architecture and detailed docum
 
 ```
 D:\adk-workspace/
-├── .env                     # API keys (gitignored)
 ├── .env.example             # Template with all variable names
 ├── docker-compose.yml
 └── deepguard-ai/
+    ├── .env                 # API keys (gitignored, optional)
     ├── .venv/               # Python virtual environment
     ├── backend/             # FastAPI + ADK agents
     │   ├── app/             # Router, Analysis, Report agents + API

@@ -11,6 +11,10 @@ authors = [
 dependencies = [
     # ── ADK framework + LLM routing ──────────────────────────────────
     "google-adk[gcp]>=2.0.0,<3.0.0",
+    # Imported at startup (runner.py and ADK's LiteLlm wrapper). ADK ships it only
+    # in its large "extensions" extra, so it is declared directly. 1.85.4 is the
+    # version already in uv.lock; see TASK1_REPORT.md for how it was checked.
+    "litellm>=1.83.7,<1.86.0",
 
     # ── Web framework ────────────────────────────────────────────────
     "fastapi>=0.111.0,<1.0.0",
@@ -26,15 +30,18 @@ dependencies = [
     "httpx>=0.27.0",                  # ADK LiteLlm transport
 
     # ── Image / computer vision ─────────────────────────────────────
-    "opencv-python-headless>=4.10.0", # cv2 (smaller, no GUI deps)
+    "opencv-python-headless>=4.10.0,<5.0.0", # cv2; 5.x wheels drop the Haar cascades used here
     "pillow>=10.4.0",                 # PIL Image
-    "numpy>=1.26.0,<2.0.0",           # np — used in wavelet, FFT, DCT
+    "numpy>=1.26.0,<3.0.0",           # np; 1.x has no Python 3.13 wheels
 
     # ── Forensics ───────────────────────────────────────────────────
     "exifread>=3.0.0",
     "imagehash>=4.3.0",
     "python-magic>=0.4.27",           # MIME detection (Linux/macOS)
     "python-magic-bin>=0.4.14; platform_system == 'Windows'",
+
+    # ── Web search (report agent; only used when TAVILY_API_KEY is set) ─
+    "tavily-python>=0.5.0,<1.0.0",
 
     # ── PDF generation ──────────────────────────────────────────────
     "fpdf2>=2.8.7",
@@ -54,6 +61,7 @@ dev = [
     "pytest>=9.0.2,<10.0.0",
     "pytest-asyncio>=1.0.0,<2.0.0",
     "nest-asyncio>=1.6.0,<2.0.0",
+    "requests>=2.32.0,<3.0.0",        # tests/eval scripts and deployment/verify_deploy.py
 ]
 
 [project.optional-dependencies]
@@ -123,6 +131,7 @@ build-backend = "hatchling.build"
 [tool.pytest.ini_options]
 pythonpath = ["backend"]
 asyncio_default_fixture_loop_scope = "function"
+testpaths = ["backend/tests"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["backend/app"]

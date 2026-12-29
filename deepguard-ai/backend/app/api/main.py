@@ -1,0 +1,88 @@
+"""Creates the FastAPI application: logging, CORS, rate limiting and routes."""
+
+import logging
+import sys
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+
+from app.api.routes import limiter, router
+from app.core.config import settings
+from app.llm.provider_factory import (
+    model_problem,
+    runtime_status,
+    sightengine_usable,
+    stage_models,
+    withdrawn_warning,
+)
+
+logger = logging.getLogger(__name__)
+
+_log_level = getattr(logging, settings.log_level.upper(), logging.INFO)
+logging.basicConfig(level=_log_level, stream=sys.stdout, format="%(levelname)s:%(name)s:%(message)s")
+
+# Suppress noisy third-party tracebacks at provider-failure granularity
+# litellm prints full stack traces on API errors (429, 503, etc.)
+for _lib in ("litellm", "LiteLLM"):
+    logging.getLogger(_lib).setLevel(logging.CRITICAL)
+# google_adk prints "Node execution failed with exception" + full traceback
+# at ERROR level every time a provider call fails and the pipeline falls back
+logging.getLogger("google_adk").setLevel(logging.CRITICAL)
+
+
+def _log_provider_status():
+    """Log which providers are configured. Names only: keys are never logged."""
+    status = runtime_status()
+    logger.info("DeepGuard AI starting in %s mode", status["mode"].upper())
+    if not status["detection_available"]:
+        logger.warning(
+            "No detection service is available. Uploads will be measured but never judged "
+            "real or fake. See 'Offline and degraded mode' in deepguard-ai/README.md."
+        )
+    logger.info("  sightengine: %s", "configured" if sightengine_usable() else "not available")
+    for stage, models in stage_models().items():
+        for model in models:
+            logger.info("  %s: %s — %s", stage, model or "(empty)", model_problem(model) or "configured")
+    if not settings.offline_mode:
+        for model in sorted({m for models in stage_models().values() for m in models}):
+            reason = withdrawn_warning(model)
+            if reason:
+                logger.warning("Model '%s' is set in your configuration but was %s. Update .env.", model, reason)
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    _log_provider_status()
+    yield
+
+
+app = FastAPI(title="DeepGuard AI", version="3.0.0", lifespan=lifespan)
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+origins = [
+    "http://localhost:5173",
+    "http://localhost:3000",
+    "http://127.0.0.1:5173",
+    "http://127.0.0.1:3000",
+]
+# Add production frontend domain from env (set to Vercel URL in Cloud Run)
+if settings.frontend_url:
+    origins.append(settings.frontend_url)
+# CORS_ORIGINS can add extra origins (comma-separated)
+if settings.cors_origins:
+    for o in settings.cors_origins.split(","):
+        o = o.strip()
+        if o and o not in origins:
+            origins.append(o)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+app.include_router(router)

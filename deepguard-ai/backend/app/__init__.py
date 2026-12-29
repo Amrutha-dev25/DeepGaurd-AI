@@ -1,5 +1,1 @@
-"""DeepGuard AI — Enterprise Deepfake Detection Platform."""
-
-from .api import app
-
-__all__ = ["app"]
+"""DeepGuard AI backend. See README.md for the package layout."""

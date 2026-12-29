@@ -1,0 +1,113 @@
+"""Keeps the package structure honest: resolvable imports, no cycles, clear layers."""
+
+import ast
+import importlib
+import importlib.util
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+BACKEND = Path(__file__).resolve().parents[2]
+APP = BACKEND / "app"
+PACKAGES = {"api", "core", "media", "forensics", "detectors", "investigator", "llm", "reporting"}
+
+# What each package may import from. Lower layers never reach up.
+ALLOWED = {
+    "core": set(),
+    "media": {"core"},
+    "forensics": {"core", "media"},
+    "detectors": {"core"},
+    "llm": {"core"},
+    "reporting": {"core", "llm"},
+    "investigator": {"core", "media", "forensics", "detectors", "llm", "reporting"},
+    "api": {"core", "media", "llm", "investigator"},
+}
+
+
+def _module_name(path: Path) -> str:
+    return ".".join(path.relative_to(BACKEND).with_suffix("").parts).removesuffix(".__init__")
+
+
+MODULES = {_module_name(p): p for p in APP.rglob("*.py")}
+
+
+def _app_imports(path: Path) -> set[str]:
+    """Every app module a file imports, including imports inside functions."""
+    found = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            found |= {a.name for a in node.names if a.name.split(".")[0] == "app"}
+        elif isinstance(node, ast.ImportFrom):
+            assert node.level == 0, f"relative import in {path}"
+            if node.module and node.module.split(".")[0] == "app":
+                names = {f"{node.module}.{a.name}" for a in node.names}
+                found |= {n if n in MODULES else node.module for n in names}
+    return found
+
+
+def test_only_the_agreed_packages_exist():
+    assert {name.split(".")[1] for name in MODULES if name != "app"} == PACKAGES
+
+
+@pytest.mark.parametrize("name", sorted(MODULES))
+def test_every_module_imports(name):
+    importlib.import_module(name)
+
+
+def test_no_references_to_modules_that_do_not_exist():
+    missing = {
+        (str(path.relative_to(BACKEND)), target)
+        for path in [*APP.rglob("*.py"), *(BACKEND / "tests").rglob("*.py")]
+        for target in _app_imports(path)
+        if target not in MODULES
+    }
+    assert missing == set()
+
+
+@pytest.mark.parametrize("package", sorted(ALLOWED))
+def test_layers(package):
+    used = {
+        target.split(".")[1]
+        for name, path in MODULES.items() if name.split(".")[1:2] == [package]
+        for target in _app_imports(path)
+    }
+    assert used - {package} <= ALLOWED[package]
+
+
+def test_no_circular_imports():
+    graph = {name: _app_imports(path) - {name} for name, path in MODULES.items()}
+
+    def reaches(start: str, goal: str, seen: set[str]) -> bool:
+        for nxt in graph.get(start, ()):
+            if nxt == goal or (nxt not in seen and not seen.add(nxt) and reaches(nxt, goal, seen)):
+                return True
+        return False
+
+    assert [name for name in graph if reaches(name, name, set())] == []
+
+
+def test_settings_load_without_the_web_server():
+    code = "import sys, app.core.verdict, app.core.config; print('fastapi' in sys.modules, 'app.api' in sys.modules)"
+    out = subprocess.run([sys.executable, "-c", code], cwd=BACKEND, capture_output=True, text=True, timeout=60)
+    assert out.stdout.split() == ["False", "False"], out.stderr
+
+
+def test_files_are_still_read_and_written_in_the_same_places():
+    from app.api.uploads import UPLOAD_DIR
+    from app.core import config
+    from app.reporting import audit_service
+
+    assert Path(config._env_file) == BACKEND.parent / ".env"
+    assert UPLOAD_DIR == APP / "uploads"
+    assert Path(audit_service.__file__).resolve().parents[2] / "logs" == BACKEND / "logs"
+
+
+def test_public_routes_are_unchanged():
+    from app.api import app
+
+    assert {(m, p) for p, methods in app.openapi()["paths"].items() for m in methods} == {
+        ("get", "/"), ("get", "/health"), ("get", "/health/ready"), ("get", "/livez"),
+        ("get", "/readyz"), ("post", "/api/analyze"),
+    }
