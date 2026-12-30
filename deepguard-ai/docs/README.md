@@ -8,6 +8,7 @@ The `docs/` folder contains architectural documentation and developer references
 |----------|-------------|
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Full system architecture — request flow, fallback chains, agent design, forensic tools, guardrails, env vars |
 | [`COMMANDS.md`](COMMANDS.md) | Command reference — backend, frontend, tests, eval, Docker, deployment, Git workflow |
+| [`INVESTIGATION_TRACE.md`](INVESTIGATION_TRACE.md) | Records, trace format and replay contract of the new investigation system (step A1) |
 
 ## Quick Links
 

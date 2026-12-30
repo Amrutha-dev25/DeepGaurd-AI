@@ -11,7 +11,7 @@ import pytest
 
 BACKEND = Path(__file__).resolve().parents[2]
 APP = BACKEND / "app"
-PACKAGES = {"api", "core", "media", "forensics", "detectors", "investigator", "llm", "reporting"}
+PACKAGES = {"api", "core", "media", "forensics", "detectors", "investigator", "llm", "reporting", "investigation"}
 
 # What each package may import from. Lower layers never reach up.
 ALLOWED = {
@@ -20,6 +20,7 @@ ALLOWED = {
     "forensics": {"core", "media"},
     "detectors": {"core"},
     "llm": {"core"},
+    "investigation": set(),
     "reporting": {"core", "llm"},
     "investigator": {"core", "media", "forensics", "detectors", "llm", "reporting"},
     "api": {"core", "media", "llm", "investigator"},

@@ -11,15 +11,16 @@ Last updated: 30 December 2026. This file tracks the rebuild. The older engineer
 | Task 2.1: verdict logic | Done. Not checked with live providers |
 | Backend architecture refactor | Done, merged |
 | Frontend architecture refactor | Done, merged |
-| Stage A0: safety fixes | Done on `stage-a/a0-safety-fixes`, awaiting review |
+| Stage A0: safety fixes | Done on `stage-a/a0-safety-fixes`, not merged yet |
+| Stage A1: state, trace and replay | Done, awaiting review. Infrastructure only: no agent exists yet |
 
 ## Current state
 
 - Installs from a clean clone on Python 3.11, 3.12 and 3.13.
 - Backend and frontend start without API keys and communicate.
-- 383 offline backend tests, 15 frontend unit tests and 16 browser tests pass.
+- 542 offline backend tests, 15 frontend unit tests and 16 browser tests pass.
 - Final verdicts are decided by code in `backend/app/core/verdict.py`, not by a language model.
-- The backend is split into eight packages; see `deepguard-ai/backend/app/README.md`.
+- The backend is split into nine packages; see `deepguard-ai/backend/app/README.md`.
 - **No local deepfake detector.** Without external services every verdict is `inconclusive`.
 - Default models updated. None has been called with a real key.
 

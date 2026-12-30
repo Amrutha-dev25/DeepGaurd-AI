@@ -8,6 +8,10 @@ tests/
 │   ├── test_config_and_providers.py  Keys, modes, model names
 │   ├── test_sightengine_parser.py    Sightengine reply formats
 │   ├── test_json_output.py           Reading JSON from model replies
+│   ├── test_investigation_state.py   Records, and which steps a case may take
+│   ├── test_investigation_trace.py   Trace format, integrity, replay
+│   ├── investigation_cases.py        A scripted case for both (no model or tool runs)
+│   ├── data/                         Saved trace in format version 1. Never regenerate it
 │   └── test_architecture.py          Imports, layers, cycles, routes, file locations
 ├── integration/
 │   ├── test_pipeline.py              Whole pipeline without keys
