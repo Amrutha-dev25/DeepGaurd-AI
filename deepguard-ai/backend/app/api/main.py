@@ -10,6 +10,7 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
 from app.api.routes import limiter, router
+from app.api.upload_limit import UploadSizeLimit
 from app.core.config import settings
 from app.llm.provider_factory import (
     model_problem,
@@ -78,6 +79,12 @@ if settings.cors_origins:
         o = o.strip()
         if o and o not in origins:
             origins.append(o)
+# Added before CORS, so CORS wraps it and the browser can read the refusal.
+app.add_middleware(
+    UploadSizeLimit,
+    max_file_bytes=settings.max_file_size_mb * 1024 * 1024,
+    message=f"File exceeds {settings.max_file_size_mb} MB limit.",
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,

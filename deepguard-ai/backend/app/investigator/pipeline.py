@@ -26,6 +26,7 @@ from app.investigator.prompts import (
 from app.investigator.routing import run_router_with_fallback
 from app.media.frames import extract_key_frames
 from app.media.injection import security_checkpoint
+from app.media.references import media_reference
 from app.media.validation import validate_file
 from app.reporting.report_runner import run_report_with_fallback
 from app.reporting.result import build_final_result, error_result
@@ -86,10 +87,7 @@ async def run_pipeline(
 
     stage_start = time.perf_counter()
     forensic_context = collect_forensic_context(file_path)
-    sec_result = security_checkpoint(forensic_context)
-    if sec_result.get("blocked"):
-        return error_result(request_id, sec_result.get("reason", "Blocked"))
-    secured_context = sec_result.get("secured_context", forensic_context)
+    secured_context = security_checkpoint(forensic_context)["secured_context"]
     agent_logs.append({
         "agent": "forensic_tools", "tool_count": len(forensic_context),
         "latency_seconds": round(time.perf_counter() - stage_start, 3),
@@ -126,11 +124,12 @@ async def run_pipeline(
 
     # ── Stage: Router Agent (with fallback chain) ────────────────
     stage_start = time.perf_counter()
-    router_prompt = build_router_prompt(filename, mime_type, file_path, len(file_bytes))
-    routing, router_model_used, router_fb = await run_router_with_fallback(
-        router_prompt, router_agent, router_fb1, router_fb2, router_fb3,
-        mime_type, pipeline_type,
-    )
+    with media_reference(file_path) as media_id:
+        router_prompt = build_router_prompt(media_id, mime_type, len(file_bytes))
+        routing, router_model_used, router_fb = await run_router_with_fallback(
+            router_prompt, router_agent, router_fb1, router_fb2, router_fb3,
+            mime_type, pipeline_type,
+        )
 
     # === STAGE 1: ROUTER RESULT ===
     print(f"\n{'='*60}")
@@ -204,7 +203,7 @@ async def run_pipeline(
     # ── Stage: Report Agent (with fallback chain) ───────────────
     stage_start = time.perf_counter()
     report_prompt = build_report_prompt(
-        verdict, secured_context, routing, model_used, fallback_used, filename,
+        verdict, secured_context, routing, model_used, fallback_used,
     )
     report_text, report_model_used, report_degraded = await run_report_with_fallback(
         report_prompt, report_agent, report_fb1, report_fb2, report_fb3,

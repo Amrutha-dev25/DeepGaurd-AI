@@ -100,6 +100,10 @@ class Settings(BaseSettings):
 
     # ── Upload Limits ────────────────────────────────────────────────────
     max_file_size_mb: int = 100
+    # A small file can expand to gigabytes when decoded. Measured peak memory of the
+    # whole backend: 1.3 GB at 12 MP, 2.2 GB at 24 MP, 3.4 GB at 50 MP. 26 accepts
+    # 24 MP phones and 26 MP cameras. 48 and 50 MP photos must be made smaller first.
+    max_image_megapixels: int = 26
     allowed_mime_types: list[str] = [
         "image/jpeg", "image/png", "image/webp", "video/mp4",
     ]

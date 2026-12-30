@@ -84,6 +84,8 @@ gcloud run deploy deepguard-ai \
 
 ### GitHub Actions CI/CD
 
+> The workflow starts **by hand only** and is inactive: GitHub ignores workflow files below the repository root. It needs a Google Cloud billing account and makes the API public, so do not activate it before the release checks are met.
+
 The repository includes a pre-configured workflow (`.github/workflows/deploy.yml`) that:
 1. Authenticates with Google Cloud via a service account key (`GCP_SA_KEY` secret)
 2. Builds and pushes to Artifact Registry

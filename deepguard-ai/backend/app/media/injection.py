@@ -1,10 +1,19 @@
-"""Prompt injection detection and PII redaction guardrails."""
+"""PII redaction, and a warning when text inside a file looks like instructions.
 
+Text from a file is evidence. It never blocks a case, because ordinary captions
+contain words such as "override", and no word list catches reworded attacks.
+The protection is that prompts contain no free text from the file: see
+app/investigator/prompts.py. The word list below only decides what gets logged.
+"""
+
+import logging
 import os
 import re
 from typing import Any
 
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 _WINDOWS_PATH_RE = re.compile(r"[A-Za-z]:\\(?:[^\\\s]+\\)*[^\\\s]*")
 _UNIX_FS_ROOTS = "|".join(re.escape(r) for r in ("/home/", "/var/", "/tmp/", "/usr/", "/root/", "/mnt/", "/uploads/", "/proc/", "/etc/"))
@@ -79,39 +88,35 @@ def redact_pii(val: Any) -> Any:
     return val
 
 
-def detect_injection(val: Any) -> bool:
+def _normalise(text: str) -> str:
+    """Lower case, with spaces, line breaks, underscores and hyphens all treated alike."""
+    return re.sub(r"[\s_\-]+", " ", text.lower())
+
+
+_NORMALISED_PATTERNS = [_normalise(p) for p in _INJECTION_PATTERNS]
+
+
+def looks_like_instructions(val: Any) -> bool:
+    """True if any text in `val` contains a known phrase. A hint, not a verdict."""
     if isinstance(val, str):
-        low = val.lower()
-        return any(p in low for p in _INJECTION_PATTERNS)
+        text = _normalise(val)
+        return any(p in text for p in _NORMALISED_PATTERNS)
     if isinstance(val, dict):
-        return any(detect_injection(v) for v in val.values())
+        return any(looks_like_instructions(v) for v in val.values())
     if isinstance(val, list):
-        return any(detect_injection(v) for v in val)
+        return any(looks_like_instructions(v) for v in val)
     return False
 
 
 def security_checkpoint(context: dict[str, Any]) -> dict[str, Any]:
-    """Run PII redaction and prompt-injection detection on data.
-
-    Args:
-        context: The data dict to check.
+    """Redact personal data, and flag text that looks like instructions.
 
     Returns:
-        Dict with 'blocked' (bool), 'reason' (str or None), and 'secured_context' (dict).
+        Dict with 'flagged' (bool) and 'secured_context' (dict). Flagged text is
+        kept, so the user can see it as evidence.
     """
-    if not settings.pii_redaction_enabled and not settings.injection_detection_enabled:
-        return {"blocked": False, "reason": None, "secured_context": context}
     secured = redact_pii(context) if settings.pii_redaction_enabled else context
-    violation = detect_injection(secured) if settings.injection_detection_enabled else False
-    if violation:
-        return {"blocked": True, "reason": "Prompt injection or malicious content detected.", "secured_context": {}}
-    return {"blocked": False, "reason": None, "secured_context": secured}
-
-
-def check_user_input(user_text: str) -> dict[str, Any]:
-    """Check user-supplied text for prompt injection."""
-    if not user_text:
-        return {"blocked": False, "reason": None}
-    if detect_injection(user_text):
-        return {"blocked": True, "reason": "Prompt injection detected in user input."}
-    return {"blocked": False, "reason": None}
+    flagged = settings.injection_detection_enabled and looks_like_instructions(secured)
+    if flagged:
+        logger.warning("The file contains instruction-like text. It is kept as evidence and not sent to any model.")
+    return {"flagged": flagged, "secured_context": secured}

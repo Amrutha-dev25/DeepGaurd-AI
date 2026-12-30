@@ -5,20 +5,52 @@ NEVER predicts fake/real — only classifies and routes.
 """
 
 import logging
+from typing import Any
 
 from google.adk.agents import Agent
 from google.adk.tools import FunctionTool
 
-from app.forensics.faces import detect_faces
+from app.forensics.faces import detect_faces as count_faces
 from app.llm.provider_factory import (
     get_router_fallback1_model,
     get_router_fallback2_model,
     get_router_fallback3_model,
     get_router_model,
 )
-from app.media.validation import validate_upload
+from app.media.references import resolve_media
+from app.media.validation import validate_upload as check_upload
 
 logger = logging.getLogger(__name__)
+
+_UNKNOWN_MEDIA = "Unknown media ID."
+
+
+# The model chooses the argument, so these take an identifier and never a path.
+def validate_upload(media_id: str) -> dict[str, Any]:
+    """Check that the uploaded file is readable and complete.
+
+    Args:
+        media_id: The media ID given in the request.
+    """
+    path = resolve_media(media_id)
+    return check_upload(path) if path else {"valid": False, "error": _UNKNOWN_MEDIA}
+
+
+def detect_faces(media_id: str) -> dict[str, Any]:
+    """Count the faces in the uploaded file.
+
+    Args:
+        media_id: The media ID given in the request.
+    """
+    path = resolve_media(media_id)
+    if not path:
+        return {"error": _UNKNOWN_MEDIA}
+    try:
+        return count_faces(path)
+    except Exception as exc:
+        logger.warning("Face detection failed: %s", type(exc).__name__)
+        return {"error": "Faces could not be counted for this file."}
+
 
 router_tools = [
     FunctionTool(func=validate_upload),
