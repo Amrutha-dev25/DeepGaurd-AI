@@ -136,7 +136,7 @@ class TraceRecorder:
 
     An event is written only if the transition rules allow it, and the state moves
     on only after the event is on disk. One recorder belongs to one case and one
-    thread. An existing file is never opened, so a trace cannot be overwritten.
+    thread. A new trace never replaces an existing file: use resume() to continue one.
     """
 
     def __init__(
@@ -151,6 +151,21 @@ class TraceRecorder:
         first = self._prepare(actor, opened)  # an invalid case must not leave a file behind
         self._file = open(path, "xb")
         self._commit(*first)
+
+    @classmethod
+    def resume(cls, path: Path, clock: Callable[[], datetime] = lambda: datetime.now(UTC)) -> "TraceRecorder":
+        """Check an existing trace completely, then continue it."""
+        state: InvestigationState | None = None
+        head: str | None = None
+        for event, digest in iter_trace(path):
+            state, head = _apply(state, event), digest
+        if state is None:
+            raise TraceError("the trace has no complete event")
+        recorder = cls.__new__(cls)
+        recorder._case_id, recorder._clock = state.case_id, clock
+        recorder._state, recorder._head, recorder._broken = state, head, False
+        recorder._file = open(path, "ab")
+        return recorder
 
     @property
     def state(self) -> InvestigationState:

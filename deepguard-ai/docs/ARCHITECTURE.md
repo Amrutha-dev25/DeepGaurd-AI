@@ -1,5 +1,20 @@
 # DeepGuard AI — Architecture
 
+This page describes the system that runs today, behind `POST /api/analyze`.
+
+A new investigation system is being built beside it in small steps. **No route uses it yet, and it contains no agent.**
+
+| Step | Content | State |
+|---|---|---|
+| A1 | Case state, trace, replay: [INVESTIGATION_TRACE.md](INVESTIGATION_TRACE.md) | Done |
+| A2 | Intake and case storage: [CASE_STORAGE.md](CASE_STORAGE.md). Isolated tool runner: [TOOL_RUNNER.md](TOOL_RUNNER.md) | Done, awaiting review |
+| A3 | Tool registry, manifests, approval | Not started |
+| A4 | Forensic tools | Not started |
+| A5 | Claim policy and report | Not started |
+| A6 | Investigation loop, limits, recovery | Not started |
+| A7 | API, scheduled deletion, hardened Linux container | Not started |
+| B | Local model that makes the investigation decisions | Not started |
+
 ## Request Flow
 
 ```

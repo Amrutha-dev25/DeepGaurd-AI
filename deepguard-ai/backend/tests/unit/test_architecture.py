@@ -11,7 +11,7 @@ import pytest
 
 BACKEND = Path(__file__).resolve().parents[2]
 APP = BACKEND / "app"
-PACKAGES = {"api", "core", "media", "forensics", "detectors", "investigator", "llm", "reporting", "investigation"}
+PACKAGES = {"api", "core", "media", "forensics", "detectors", "investigator", "llm", "reporting", "investigation", "tools"}
 
 # What each package may import from. Lower layers never reach up.
 ALLOWED = {
@@ -20,7 +20,8 @@ ALLOWED = {
     "forensics": {"core", "media"},
     "detectors": {"core"},
     "llm": {"core"},
-    "investigation": set(),
+    "tools": set(),
+    "investigation": {"core", "media", "tools"},
     "reporting": {"core", "llm"},
     "investigator": {"core", "media", "forensics", "detectors", "llm", "reporting"},
     "api": {"core", "media", "llm", "investigator"},
@@ -75,6 +76,14 @@ def test_layers(package):
         for target in _app_imports(path)
     }
     assert used - {package} <= ALLOWED[package]
+
+
+@pytest.mark.parametrize("name", ["models", "events", "transitions", "trace"])
+def test_the_trace_format_depends_on_nothing_else(name):
+    """Replay must stay possible without settings, storage or tools."""
+    assert {t.split(".")[1] for t in _app_imports(APP / "investigation" / f"{name}.py")} <= {"investigation"}
+    assert not _app_imports(APP / "investigation" / f"{name}.py") & {
+        f"app.investigation.{x}" for x in ("storage", "intake", "execution")}
 
 
 def test_no_circular_imports():

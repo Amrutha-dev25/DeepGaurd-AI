@@ -13,6 +13,7 @@ app/
 │   └── verdict.py       The only place opinions become a verdict
 ├── media/               Uploads: checks, frames, metadata, hashes
 │   ├── validation.py    Extension, size, magic bytes, zip bomb, integrity
+│   ├── probe.py         Checks an uploaded file for intake, in an isolated process
 │   ├── injection.py     Suspicious text check and redaction
 │   ├── frames.py        Video frames
 │   ├── exif.py          EXIF metadata
@@ -39,11 +40,19 @@ app/
 │   ├── evidence.py      Evidence table helpers
 │   ├── prompts.py       Prompt text
 │   └── agent_set.py     Creates the agents
-├── investigation/       New system, step A1: records, trace and replay. Not used by any route yet
+├── investigation/       New system, steps A1 and A2. Not used by any route yet
 │   ├── models.py        Typed records of a case
 │   ├── events.py        Trace events, and who may write each one
 │   ├── transitions.py   apply_event(): the only way state changes
-│   └── trace.py         Recorder, integrity check, replay
+│   ├── trace.py         Recorder, integrity check, replay
+│   ├── storage.py       CaseStore: private case folders, reopening, deleting
+│   ├── intake.py        open_case(): checks a file and binds it to a new case
+│   └── execution.py     execute(): runs the requested tool and records the outcome
+├── tools/               New system, step A2: runs one tool in its own process. No forensic tools yet
+│   ├── contract.py      What a tool is, receives and may return
+│   ├── runner.py        run_isolated(): starts, limits and stops the process
+│   ├── worker.py        Runs inside that process: guard, Linux limits, the tool itself
+│   └── windows_job.py   Windows limits
 └── reporting/           Output
     ├── report_agent.py, report_runner.py, search.py   Report text
     ├── report_service.py, pdf_service.py              JSON, Markdown, PDF
@@ -73,9 +82,10 @@ POST /api/analyze
 
 | Package | May import from |
 |---|---|
-| `core`, `investigation` | nothing |
+| `core`, `tools` | nothing |
 | `media`, `detectors`, `llm` | `core` |
 | `forensics` | `core`, `media` |
+| `investigation` | `core`, `media`, `tools`. Its trace files (`models`, `events`, `transitions`, `trace`): nothing |
 | `reporting` | `core`, `llm` |
 | `investigator` | everything except `api` |
 | `api` | `core`, `media`, `llm`, `investigator` |
@@ -90,9 +100,10 @@ POST /api/analyze
 | An upload check | `media/validation.py` |
 | A route | `api/routes.py` |
 | A trace event | `investigation/`. Read `docs/INVESTIGATION_TRACE.md` first |
+| A tool for the new system | Wait for step A3 (registry and approval). `docs/TOOL_RUNNER.md` describes what a tool looks like |
 
 ## Things to know
 
-- **`investigator/` and `investigation/` are different.** The first is the current pipeline. The second is the new system and has no agent yet.
+- **`investigator/` and `investigation/` are different.** The first is the current pipeline. The second is the new system and has no agent and no forensic tools yet.
 - **Sightengine is the only real detector.** Language models give opinions, and the measurements in `forensics/` have no validated normal range.
 - **`forensics/ela.py` and `fft.py` are not copies of the versions in `image_pipeline.py`.** The first set measures the full-size image; the second makes 384-pixel diagnostic pictures. Their numbers differ.

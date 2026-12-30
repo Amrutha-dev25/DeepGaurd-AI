@@ -1,8 +1,8 @@
 # Investigation state, trace and replay
 
-Step A1 of the new investigation system. It lives in `backend/app/investigation/`.
+Step A1 of the new investigation system. Step A2 stores and fills these traces. It lives in `backend/app/investigation/`.
 
-**This is infrastructure only.** There is no agent, investigation loop, model call or forensic tool here yet, and no API route uses it.
+**This is infrastructure only.** There is no agent, investigation loop, model call or forensic tool yet, and no API route uses it.
 
 ## The idea
 
@@ -21,7 +21,7 @@ Recording and replaying use the same function, so they cannot disagree.
 | `transitions.py` | `apply_event()`: a pure function that refuses steps that are not allowed |
 | `trace.py` | `TraceRecorder`, `iter_trace()`, `replay_steps()`, `replay()` |
 
-The package imports nothing else from `app`. A test enforces this.
+These four files import nothing else from `app`. A test enforces this. The same package also holds `storage.py`, `intake.py` and `execution.py` from step A2, which write traces. See [CASE_STORAGE.md](CASE_STORAGE.md).
 
 ## A case from start to end
 
@@ -116,7 +116,6 @@ state = replay(path, expected_head=saved_head)
 
 ## Not done yet
 
-- Continuing an interrupted case. An unfinished last line is reported, and the events before it stay readable (A6).
-- Where traces are stored, for how long, and deleting them (A2).
+- Repairing an unfinished last line. It is reported, and the events before it stay readable, but such a case cannot be continued yet (A6). `TraceRecorder.resume()` continues a trace that is complete.
 - The claim policy (A5), limits and the loop (A6), API access (A7).
 - One recorder is for one thread. Two processes must not share a case.

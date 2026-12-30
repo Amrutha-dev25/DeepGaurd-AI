@@ -70,6 +70,7 @@ eval_dataset/videos/fake/vid*.mp4
 
 # ── Server artifacts ────────────────────────────────────────────────
 server_output.log
+backend/data/
 backend/app/results/
 backend/app/uploads/*.jpg
 backend/app/uploads/*.mp4
