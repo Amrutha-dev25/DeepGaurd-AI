@@ -10,9 +10,10 @@ User Upload (multipart POST /api/analyze)
 │ 1. Guardrails  (app/media/)                          │
 │    • validate_extension — reject .exe, .zip, .scr    │
 │    • validate_path_traversal — reject ../ in filename │
-│    • check_user_input — injection detection patterns  │
-│    • validate_file_size — reject > MAX_FILE_SIZE_MB  │
-│    • MIME detection (libmagic → PIL → extension)     │
+│    • file name: logged if it looks like instructions  │
+│    • upload size — stops reading > MAX_FILE_SIZE_MB  │
+│    • type from the content, not the name or header   │
+│    • image size — reject > MAX_IMAGE_MEGAPIXELS      │
 │    • Media integrity check (cv2.VideoCapture / PIL)  │
 └──────────────────────────────────────────────────────┘
         │
@@ -45,7 +46,7 @@ User Upload (multipart POST /api/analyze)
 │      - Compression analysis                           │
 │      - Search (web lookup via Tavily, optional)       │
 │    • Security checkpoint redacts PII from context     │
-│    • Security checkpoint checks for injection in text │
+│    • Instruction-like text is logged, never blocked   │
 └──────────────────────────────────────────────────────┘
         │
         ▼
@@ -302,10 +303,12 @@ in a different asyncio context.
 |-----------|------|---------------|---------|
 | Extension | `validation.py` | `.exe`, `.bat`, `.cmd`, `.com`, `.scr`, `.zip` blocked | `ValidationResult` |
 | Path traversal | `validation.py` | `../`, `..\\`, absolute paths in filename | `ValidationResult` |
-| File size | `validation.py` | Bytes > `MAX_FILE_SIZE_MB` | `ValidationResult` |
-| Magic bytes | `validation.py` | PNG/JPEG/WEBP/MP4 headers vs claimed extension | `bool` |
+| File size | `api/upload_limit.py` | Stops receiving after `MAX_FILE_SIZE_MB` | HTTP 400 |
+| Content type | `validation.py` | PNG/JPEG/WEBP/MP4 signatures. Name and Content-Type header are ignored | type or `None` |
 | Zip bomb | `validation.py` | Tiny file with huge compression ratio | `bool` |
-| Injection | `injection.py` | 30+ prompt injection patterns (case-insensitive) | `{"blocked": bool, "reason": str}` |
+| Image dimensions | `validation.py` | Width x height from the header, before decoding, against `MAX_IMAGE_MEGAPIXELS` (default 26). Refused if it cannot be read | `ValidationResult` |
+| Injection hint | `injection.py` | Known phrases. Only writes a log line: text in a file never blocks a case | `{"flagged": bool, "secured_context": dict}` |
+| Prompt content | `investigator/prompts.py` | No file names, EXIF values or server paths go into any prompt | — |
 | Schema | `schema.py` | Router/Agent JSON responses match expected schema | `bool` + error |
 
 ## Environment Variables (Full Reference)

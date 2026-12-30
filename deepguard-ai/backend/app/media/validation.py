@@ -5,13 +5,14 @@ malware signatures, path traversal, and zip bomb detection.
 """
 
 import io
-import struct
+import warnings
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 import cv2
-from PIL import Image, UnidentifiedImageError
+from PIL import Image
 
 from app.core.config import settings
 from app.media.frames import VIDEO_EXTENSIONS
@@ -50,6 +51,29 @@ _SUSPICIOUS_EXTENSIONS = {
 
 # ── Path traversal patterns ────────────────────────────────────────────
 _TRAVERSAL_PATTERNS = ["..", "~", "//", "\\\\"]
+
+
+UNREADABLE = "File is corrupted or not a valid media file."
+
+# ftyp brands that mean a still image (HEIC, AVIF), not a video
+_STILL_IMAGE_BRANDS = {b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1", b"avif", b"avis"}
+
+
+def detect_media_type(header: bytes) -> str | None:
+    """The type according to the first bytes of the content, or None if unsupported.
+
+    The file name and the Content-Type header are chosen by the sender, so
+    neither is used, not even as a fallback.
+    """
+    if header.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if header[:4] == b"RIFF" and header[8:12] == b"WEBP":
+        return "image/webp"
+    if header[4:8] == b"ftyp" and header[8:12] not in _STILL_IMAGE_BRANDS:
+        return "video/mp4"
+    return None
 
 
 class ValidationResult:
@@ -126,45 +150,90 @@ def validate_mime_type(mime: str) -> ValidationResult:
     return ValidationResult(True)
 
 
+def validate_declared_type(file_bytes: bytes, mime: str | None) -> ValidationResult:
+    """The type must be allowed, and must be what the content really is."""
+    if not mime or detect_media_type(file_bytes[:32]) != mime:
+        return ValidationResult(False, UNREADABLE)
+    return validate_mime_type(mime)
+
+
+def validate_image_dimensions(source: str | Path | IO[bytes]) -> ValidationResult:
+    """Refuse images that are too large to decode safely. Reads the header only.
+
+    Call this for content already identified as an image. If the size cannot be
+    read, the file is refused: an unknown size is never treated as a safe one.
+    """
+    limit = settings.max_image_megapixels
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", Image.DecompressionBombWarning)
+            with Image.open(source) as img:
+                width, height = img.size
+    except Image.DecompressionBombError:
+        return ValidationResult(False, f"Image is too large to analyse safely. The limit is {limit} megapixels.")
+    except Exception:
+        return ValidationResult(False, UNREADABLE)
+    megapixels = width * height / 1_000_000
+    if megapixels > limit:
+        return ValidationResult(
+            False,
+            f"Image is too large to analyse safely: {width}x{height} is {megapixels:.0f} megapixels, "
+            f"and the limit is {limit} megapixels.",
+        )
+    return ValidationResult(True)
+
+
 def validate_image_integrity(file_bytes: bytes) -> ValidationResult:
     try:
-        img = Image.open(io.BytesIO(file_bytes))
-        img.verify()
+        # verify() raises many types, including SyntaxError for a damaged PNG
+        with Image.open(io.BytesIO(file_bytes)) as img:
+            img.verify()
         return ValidationResult(True)
-    except (UnidentifiedImageError, OSError, struct.error) as e:
-        return ValidationResult(False, f"Image corruption detected: {e}")
+    except Exception:
+        return ValidationResult(False, UNREADABLE)
 
 
 def validate_video_integrity(file_path: str) -> ValidationResult:
+    limit = settings.max_image_megapixels
+    cap = None
     try:
         cap = cv2.VideoCapture(file_path)
-        ok = cap.isOpened()
-        cap.release()
-        if not ok:
-            return ValidationResult(False, "Video file cannot be opened — may be corrupt.")
-        return ValidationResult(True)
-    except Exception as e:
-        return ValidationResult(False, f"Video validation error: {e}")
+        if not cap.isOpened():
+            return ValidationResult(False, UNREADABLE)
+        width, height = cap.get(cv2.CAP_PROP_FRAME_WIDTH), cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
+    except Exception:
+        return ValidationResult(False, UNREADABLE)
+    finally:
+        if cap is not None:
+            cap.release()
+    if not (width > 0 and height > 0):
+        return ValidationResult(False, UNREADABLE)
+    if width * height / 1_000_000 > limit:
+        return ValidationResult(False, f"Video frames are too large to analyse safely. The limit is {limit} megapixels.")
+    return ValidationResult(True)
 
 
 def validate_file(file_bytes: bytes, filename: str, mime: str | None, file_path: str | None = None) -> ValidationResult:
-    results: list[ValidationResult] = [
-        validate_extension(filename),
-        validate_path_traversal(filename),
-        validate_file_size(len(file_bytes)),
-        validate_magic_bytes(file_bytes),
-        validate_not_zip_bomb(file_bytes),
+    """Every check on one file. Anything that cannot be confirmed is refused."""
+    # Cheap checks first. Later ones run only if the earlier ones passed.
+    checks: list[Callable[[], ValidationResult]] = [
+        lambda: validate_extension(filename),
+        lambda: validate_path_traversal(filename),
+        lambda: validate_file_size(len(file_bytes)),
+        lambda: validate_magic_bytes(file_bytes),
+        lambda: validate_not_zip_bomb(file_bytes),
+        lambda: validate_declared_type(file_bytes, mime),
     ]
-    if mime:
-        results.append(validate_mime_type(mime))
     if mime and mime.startswith("image/"):
-        results.append(validate_image_integrity(file_bytes))
-    if mime and mime.startswith("video/") and file_path:
-        results.append(validate_video_integrity(file_path))
+        checks.append(lambda: validate_image_dimensions(io.BytesIO(file_bytes)))
+        checks.append(lambda: validate_image_integrity(file_bytes))
+    else:
+        checks.append(lambda: validate_video_integrity(file_path) if file_path else ValidationResult(False, UNREADABLE))
 
-    for r in results:
-        if not r.valid:
-            return r
+    for check in checks:
+        result = check()
+        if not result.valid:
+            return result
     return ValidationResult(True)
 
 
@@ -186,8 +255,9 @@ def validate_upload(file_path: str) -> dict[str, Any]:
     else:
         try:
             Image.open(file_path).verify()
-        except Exception as exc:
-            return {"valid": False, "error": f"Image file is corrupted: {exc}"}
+        except Exception:
+            # No exception text: it contains the server path, and models read this.
+            return {"valid": False, "error": "Image file is corrupted."}
     size_mb = p.stat().st_size / (1024 * 1024)
     if size_mb > settings.max_file_size_mb:
         return {"valid": False, "error": f"File too large ({size_mb:.1f} MB; limit {settings.max_file_size_mb} MB)."}

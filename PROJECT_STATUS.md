@@ -1,6 +1,6 @@
 # Project Status
 
-Last updated: 29 December 2026. This file tracks the rebuild. The older engineering log is `deepguard-ai/PROJECT_STATUS.md`.
+Last updated: 30 December 2026. This file tracks the rebuild. The older engineering log is `deepguard-ai/PROJECT_STATUS.md`.
 
 ## Milestones
 
@@ -10,13 +10,14 @@ Last updated: 29 December 2026. This file tracks the rebuild. The older engineer
 | Task 1: foundation and structural assessment | Done, awaiting review. Docker build and live providers not verified |
 | Task 2.1: verdict logic | Done. Not checked with live providers |
 | Backend architecture refactor | Done, merged |
-| Frontend architecture refactor | Done on `frontend-architecture-refactor`, awaiting review |
+| Frontend architecture refactor | Done, merged |
+| Stage A0: safety fixes | Done on `stage-a/a0-safety-fixes`, awaiting review |
 
 ## Current state
 
 - Installs from a clean clone on Python 3.11, 3.12 and 3.13.
 - Backend and frontend start without API keys and communicate.
-- 267 offline backend tests, 13 frontend unit tests and 16 browser tests pass.
+- 383 offline backend tests, 15 frontend unit tests and 16 browser tests pass.
 - Final verdicts are decided by code in `backend/app/core/verdict.py`, not by a language model.
 - The backend is split into eight packages; see `deepguard-ai/backend/app/README.md`.
 - **No local deepfake detector.** Without external services every verdict is `inconclusive`.
@@ -27,7 +28,12 @@ Last updated: 29 December 2026. This file tracks the rebuild. The older engineer
 | ID | Issue |
 |---|---|
 | ENV | `deepguard-ai/.env` still names withdrawn models |
-| S1 | No authentication |
+| S1 | No authentication. Keep the app on your own machine |
+| S2 | An image at the 26-megapixel limit still needs about 2.2 GB of memory. 48 and 50 MP photos are refused |
+| S3 | No limit on video length, so a long video can keep the backend busy (planned for A2) |
+| S4 | Checks share one process: a crash in a native library stops the backend (separate processes planned for A2) |
+| S5 | Several large uploads at once can still use about 100 MB of temporary disk each |
+| S7 | Text visible inside a picture still reaches the vision models |
 | S6 | Each agent call now times out, but there is no limit for the whole request |
 | UI | Example counters and sample reports are invented, and labelled so; the contact form is disabled because nothing receives messages |
 | NPM | `npm audit` reports 13 vulnerabilities |

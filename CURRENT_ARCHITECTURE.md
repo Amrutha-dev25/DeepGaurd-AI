@@ -54,7 +54,7 @@ flowchart TD
 | `detectors/` | 551 | Sightengine and frame scoring |
 | `llm/` | 765 | Providers, agent calls, JSON parsing |
 | `investigator/` | 1,636 | Pipeline, agents, supervisor loop, prompts |
-| `reporting/` | 887 | Report text, JSON, PDF, audit log. `verify_chain` is still wrong (V9) |
+| `reporting/` | 887 | Report text, JSON, PDF, audit log. `verify_chain` detects edited, removed and reordered entries |
 
 **Routes:** `GET /`, `/health`, `/livez`, `/health/ready`, `/readyz`; `POST /api/analyze`. There is no database, authentication or job queue. Results are stored only as audit entries in `backend/logs/audit_chain.jsonl`.
 

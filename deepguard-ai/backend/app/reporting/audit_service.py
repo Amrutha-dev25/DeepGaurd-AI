@@ -29,6 +29,11 @@ def _hash(data: dict[str, Any]) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
+def _content_hash(entry: dict[str, Any]) -> str:
+    """The hash an entry should carry: everything in it except the hash itself."""
+    return _hash({k: v for k, v in entry.items() if k != "entry_hash"})
+
+
 def _previous_hash() -> str | None:
     path = _chain_path()
     if not path.exists() or path.stat().st_size == 0:
@@ -69,6 +74,10 @@ def write_entry(entry: dict[str, Any]) -> dict[str, Any]:
 def verify_chain() -> dict[str, Any]:
     """Verify the integrity of the entire audit chain.
 
+    Detects edited, removed and reordered entries. It cannot detect entries cut
+    from the end, or a log rewritten completely by someone who can recompute
+    the hashes: that needs a copy of the latest hash kept somewhere else.
+
     Returns:
         Dict with 'status' ('ok' | 'tampered' | 'empty'), entry count, and any broken links.
     """
@@ -77,7 +86,7 @@ def verify_chain() -> dict[str, Any]:
         return {"status": "empty", "entries": 0, "broken_links": []}
 
     broken: list[dict] = []
-    prev = None
+    expected_previous: str | None = None
     count = 0
 
     with open(path, "r", encoding="utf-8") as f:
@@ -91,16 +100,12 @@ def verify_chain() -> dict[str, Any]:
                 broken.append({"line": count + 1, "error": "invalid JSON"})
                 continue
 
-            if prev is not None:
-                expected = entry.get("previous_hash")
-                actual = _hash(prev)
-                if expected != actual:
-                    broken.append({
-                        "line": count + 1,
-                        "error": f"hash mismatch: expected {actual[:12]}..., got {expected[:12] if expected else 'None'}...",
-                    })
+            if entry.get("entry_hash") != _content_hash(entry):
+                broken.append({"line": count + 1, "error": "the entry does not match its own hash"})
+            if entry.get("previous_hash") != expected_previous:
+                broken.append({"line": count + 1, "error": "the link to the previous entry is broken"})
 
-            prev = entry
+            expected_previous = entry.get("entry_hash")
             count += 1
 
     return {
