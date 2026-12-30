@@ -7,9 +7,14 @@ The guard is a Python audit hook. It stops Python code from opening other files,
 using the network or starting programs. It cannot stop native code: a library such as
 OpenCV opens files without telling Python. It catches mistakes and simple misuse. It
 is not a sandbox against a malicious tool.
+
+For an approved tool, project code is not imported in the normal way. LockedImports
+checks the bytes of each file against the approved hash and runs exactly those bytes.
 """
 
+import hashlib
 import importlib
+import importlib.machinery
 import json
 import os
 import sys
@@ -31,6 +36,58 @@ class BlockedAccess(PermissionError):
     pass
 
 
+class ChangedCode(ImportError):
+    pass
+
+
+class LockedImports:
+    """Loads project modules from approved source only.
+
+    Python would also accept a cached .pyc file, which can hold different code than the
+    .py file beside it. Here nothing is read twice and no cache is used, so a change
+    after the gate's check is noticed too.
+    """
+
+    def __init__(self, root: Path, files: dict[str, str]) -> None:
+        self.root, self.files = root, files
+        self.packages = {f.split("/")[0] for f in files}
+        self.refused = False
+
+    def find_spec(self, name: str, path=None, target=None):
+        parts = name.split(".")
+        if parts[0] not in self.packages:
+            return None  # a library: left to Python
+        base = "/".join(parts)
+        for file, is_package in ((f"{base}/__init__.py", True), (f"{base}.py", False)):
+            if (self.root / file).is_file() or file in self.files:
+                spec = importlib.machinery.ModuleSpec(name, self, origin=str(self.root / file), is_package=is_package)
+                spec.has_location, spec.loader_state = True, file
+                if is_package:
+                    spec.submodule_search_locations = [str(self.root / base)]
+                return spec
+        if any(f.startswith(f"{base}/") for f in self.files):  # a folder without __init__.py
+            spec = importlib.machinery.ModuleSpec(name, None, is_package=True)
+            spec.submodule_search_locations = [str(self.root / base)]
+            return spec
+        # Never fall back to Python's own search: it would accept a lone .pyc or .pyd file.
+        raise ModuleNotFoundError(f"No module named {name!r}", name=name)
+
+    def create_module(self, spec):
+        return None
+
+    def exec_module(self, module) -> None:
+        file, source = module.__spec__.loader_state, b""
+        try:
+            if file in self.files:
+                source = (self.root / file).read_bytes().replace(b"\r\n", b"\n")
+        except OSError:
+            pass  # it was there when the gate looked: refused below
+        if hashlib.sha256(source).hexdigest() != self.files.get(file):
+            self.refused = True
+            raise ChangedCode("not the approved code")
+        exec(compile(source, module.__spec__.origin, "exec", dont_inherit=True), module.__dict__)
+
+
 def _real(path: object) -> str:
     return os.path.normcase(os.path.realpath(os.fsdecode(path)))
 
@@ -39,9 +96,11 @@ def _inside(path: str, folder: str) -> bool:
     return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
 
 
-def install_guard(media: str, work_dir: str, code_root: str, libraries: list[str], storage_root: str) -> None:
+def install_guard(media: str, work_dir: str, code_root: str, libraries: list[str], storage_root: str,
+                  code_files: dict[str, str] | None = None) -> None:
     media, work, code, storage = _real(media), _real(work_dir), _real(code_root), _real(storage_root)
     libs = [_real(p) for p in libraries]
+    approved = None if code_files is None else {_real(os.path.join(code_root, f)) for f in code_files}
     null = os.path.normcase(os.devnull)
 
     def may_read(path: str) -> bool:
@@ -51,6 +110,8 @@ def install_guard(media: str, work_dir: str, code_root: str, libraries: list[str
             return False  # another case, or another part of this one
         if any(_inside(path, lib) for lib in libs):
             return True
+        if approved is not None:
+            return path in approved
         # Our own code, but no data, logs or uploads that happen to lie beside it.
         return _inside(path, code) and path.endswith((".py", ".pyc"))
 
@@ -115,15 +176,19 @@ def main() -> None:
     if sys.stdin.buffer.read(1) != b"1":  # the runner first puts this process under its limits
         raise SystemExit(3)
     request = json.loads((work_dir / "request.json").read_text(encoding="utf-8"))
-    sys.path[:] = [request["code_root"], *request["libraries"]]
+    code_files = request["code_files"]
+    sys.path[:] = [*([] if code_files else [request["code_root"]]), *request["libraries"]]
     limit_resources(request["memory_mb"], request["file_bytes"], request["parent"])
     end_later(request["timeout_s"] + 10)
     install_guard(request["media"], str(work_dir), request["code_root"],
-                  [*request["libraries"], *request["prefixes"]], request["storage_root"])
-
-    from app.tools.contract import ToolContext, ToolOutput
+                  [*request["libraries"], *request["prefixes"]], request["storage_root"], code_files)
+    locked = LockedImports(Path(request["code_root"]), code_files) if code_files else None
+    if locked:
+        sys.meta_path.insert(0, locked)
 
     try:
+        from app.tools.contract import ToolContext, ToolOutput
+
         module, _, function = request["entry"].partition(":")
         tool = getattr(importlib.import_module(module), function)
         output = tool(ToolContext(Path(request["media"]), work_dir, request["arguments"]))
@@ -133,6 +198,8 @@ def main() -> None:
     except BaseException as exc:  # includes SystemExit: the runner must learn what happened
         # The type only. The message could hold a path or text from the file.
         result = {"blocked": True} if isinstance(exc, BlockedAccess) else {"error": type(exc).__name__}
+    if locked and locked.refused:  # also if the tool caught the refusal and went on
+        result = {"changed": True}
     try:
         text = json.dumps(result, allow_nan=False)
     except (TypeError, ValueError, RecursionError):

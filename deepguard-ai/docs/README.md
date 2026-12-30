@@ -11,6 +11,7 @@ The `docs/` folder contains architectural documentation and developer references
 | [`INVESTIGATION_TRACE.md`](INVESTIGATION_TRACE.md) | Records, trace format and replay contract of the new investigation system (step A1) |
 | [`CASE_STORAGE.md`](CASE_STORAGE.md) | Intake, case folders, evidence and deletion in the new system (step A2) |
 | [`TOOL_RUNNER.md`](TOOL_RUNNER.md) | How a tool runs in its own process, its limits, and what this does not protect against (step A2) |
+| [`TOOL_REGISTRY.md`](TOOL_REGISTRY.md) | Tool manifests, approval, fingerprints and the gate (step A3) |
 
 ## Quick Links
 
