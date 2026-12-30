@@ -14,4 +14,5 @@ logs
 backend/logs
 backend/app/logs
 backend/app/uploads
+backend/data
 backend/tests

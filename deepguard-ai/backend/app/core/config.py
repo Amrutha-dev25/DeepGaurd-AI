@@ -1,5 +1,6 @@
 """Pydantic Settings for DeepGuard AI — all runtime config driven by environment variables."""
 
+import os
 from pathlib import Path
 
 from pydantic import field_validator
@@ -20,7 +21,8 @@ _CREDENTIAL_FIELDS = (
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=_env_file,
+        # A tool process gets no keys: tools/runner.py sets this variable for it.
+        env_file=None if os.environ.get("DEEPGUARD_TOOL_PROCESS") else _env_file,
         env_file_encoding="utf-8",
         # Unknown names in .env (e.g. a removed provider) must not stop startup.
         extra="ignore",
@@ -107,6 +109,11 @@ class Settings(BaseSettings):
     allowed_mime_types: list[str] = [
         "image/jpeg", "image/png", "image/webp", "video/mp4",
     ]
+
+    # ── Investigation cases (new system, not used by /api/analyze) ───────
+    case_storage_dir: str = ""  # empty: backend/data/cases
+    case_retention_days: int = 7
+    max_video_seconds: int = 300
 
     # ── Preprocessing ────────────────────────────────────────────────────
     image_target_size: int = 384

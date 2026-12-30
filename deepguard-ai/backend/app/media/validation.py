@@ -55,6 +55,10 @@ _TRAVERSAL_PATTERNS = ["..", "~", "//", "\\\\"]
 
 UNREADABLE = "File is corrupted or not a valid media file."
 
+# A stored file gets its extension from its content, because later steps choose image
+# or video tools by extension.
+EXTENSION_FOR = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "video/mp4": ".mp4"}
+
 # ftyp brands that mean a still image (HEIC, AVIF), not a video
 _STILL_IMAGE_BRANDS = {b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1", b"avif", b"avis"}
 

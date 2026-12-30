@@ -1,0 +1,83 @@
+"""Runs one requested tool for a case and writes what happened into its trace.
+
+The caller supplies the ToolSpec. Whether a tool may run at all will be decided by the
+registry and the gate in step A3. Nothing here chooses a tool or a next step.
+"""
+
+from app.investigation.events import ToolAccepted, ToolFinished, ToolRefused
+from app.investigation.models import (
+    ActionStatus,
+    ArtifactRef,
+    ErrorInfo,
+    Evidence,
+    EvidenceStrength,
+    InvestigationState,
+    ToolRef,
+)
+from app.investigation.storage import SYSTEM, Case
+from app.tools.contract import RunResult, RunStatus, ToolSpec
+from app.tools.runner import run_isolated
+
+_MEDIA_CHANGED = ErrorInfo(code="media_changed", message="The stored file differs from the one that was submitted.")
+_RETRYABLE = {"timeout", "crashed", "start_failed", "interrupted"}
+
+
+def _evidence(case: Case, action_id: str, spec: ToolSpec, tool: ToolRef, result: RunResult) -> tuple[Evidence, ...]:
+    known = len(case.state.evidence)
+    return tuple(
+        Evidence(
+            evidence_id=f"ev-{known + n}", action_id=action_id, tool=tool, media_sha256=case.state.input.media.sha256,
+            evidence_type=spec.evidence_type, independence_group=spec.independence_group,
+            strength=EvidenceStrength.WEAK,  # no tool is validated yet
+            values=item.values, untrusted_text=item.untrusted_text, limits=spec.limits)
+        for n, item in enumerate(result.output.observations, start=1))
+
+
+def execute(case: Case, spec: ToolSpec) -> InvestigationState:
+    """Run the tool call that the case is waiting for, and record its outcome.
+
+    Every ending of the tool is recorded: success, failure, timeout or crash. Only
+    a wrong use of this function raises ValueError.
+    """
+    action = case.state.open_action
+    if action is None or action.status is not ActionStatus.REQUESTED:
+        raise ValueError("no tool call is waiting to run")
+    if action.call.tool_id != spec.tool_id:
+        raise ValueError("this is not the requested tool")
+    action_id = action.call.action_id
+    tool = ToolRef(tool_id=spec.tool_id, version=spec.version, fingerprint=spec.fingerprint())
+
+    if not case.media_is_unchanged():
+        return case.record(SYSTEM, ToolRefused(action_id=action_id, error=_MEDIA_CHANGED))
+    case.record(SYSTEM, ToolAccepted(action_id=action_id, tool=tool))
+
+    def failed(status: RunStatus, error: ErrorInfo, duration_ms: int = 0) -> InvestigationState:
+        return case.record(SYSTEM, ToolFinished(
+            action_id=action_id, status=status.value, error=error, duration_ms=duration_ms))
+
+    try:
+        work_dir = case.new_work_dir(action_id)
+        result = run_isolated(spec, case.media_path, work_dir, case.storage_root, action.call.arguments)
+        if result.status is not RunStatus.SUCCEEDED:
+            return failed(result.status, ErrorInfo(
+                code=result.error_code, message=result.error_message, retryable=result.error_code in _RETRYABLE),
+                result.duration_ms)
+        if not case.media_is_unchanged():
+            return failed(RunStatus.FAILED, _MEDIA_CHANGED, result.duration_ms)
+        try:
+            artifacts: tuple[ArtifactRef, ...] = tuple(
+                case.store_artifact(work_dir / a.file, a.media_type) for a in result.output.artifacts)
+            return case.record(SYSTEM, ToolFinished(
+                action_id=action_id, status="succeeded", evidence=_evidence(case, action_id, spec, tool, result),
+                artifacts=artifacts, duration_ms=result.duration_ms))
+        except ValueError:  # too large for the trace, or text that UTF-8 cannot hold
+            return failed(RunStatus.FAILED, ErrorInfo(
+                code="invalid_result", message="The result could not be stored in the trace."), result.duration_ms)
+    except BaseException:
+        # This thread was stopped, or storage failed. Leave no tool call open if possible.
+        if case.state.open_action:
+            failed(RunStatus.INTERRUPTED, ErrorInfo(
+                code="interrupted", message="The tool run was stopped before it ended.", retryable=True))
+        raise
+    finally:
+        case.clear_work()

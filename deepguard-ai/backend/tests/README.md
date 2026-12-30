@@ -11,12 +11,15 @@ tests/
 │   ├── test_investigation_state.py   Records, and which steps a case may take
 │   ├── test_investigation_trace.py   Trace format, integrity, replay
 │   ├── investigation_cases.py        A scripted case for both (no model or tool runs)
+│   ├── runner_tools.py               Small tools that misbehave on purpose, for the runner tests
 │   ├── data/                         Saved trace in format version 1. Never regenerate it
 │   └── test_architecture.py          Imports, layers, cycles, routes, file locations
 ├── integration/
 │   ├── test_pipeline.py              Whole pipeline without keys
 │   ├── test_verdict.py               Verdict regression tests
 │   ├── test_failures_and_startup.py  Failing providers, startup, API
+│   ├── test_tool_runner.py           Isolated tool processes: limits, failures, blocked access
+│   ├── test_investigation_cases.py   Intake, case storage, recorded and interrupted tool runs
 │   └── e2e/                          Starts a local server and uploads files
 ├── live/                  Never collected by pytest: needs keys or a running server
 │   ├── eval/              run_evaluation.py and helpers

@@ -4,6 +4,8 @@ from pathlib import Path
 from typing import IO
 from uuid import uuid4
 
+from app.media.validation import EXTENSION_FOR
+
 # app/uploads, the same folder as before the api package existed
 UPLOAD_DIR = Path(__file__).resolve().parents[1] / "uploads"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
@@ -11,10 +13,6 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 # frontend/tests/unit/uploadLimits.test.ts checks that the upload page allows the same types.
 ALLOWED_MIME_TYPES = {"image/jpeg", "image/png", "image/webp", "video/mp4"}
 SUPPORTED_FORMATS_MSG = "PNG, JPEG, WEBP, MP4"
-
-# The stored extension follows the content, because later steps choose image or
-# video tools by extension.
-EXTENSION_FOR = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "video/mp4": ".mp4"}
 
 _CHUNK = 1024 * 1024
 
