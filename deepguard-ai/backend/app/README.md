@@ -39,6 +39,11 @@ app/
 │   ├── evidence.py      Evidence table helpers
 │   ├── prompts.py       Prompt text
 │   └── agent_set.py     Creates the agents
+├── investigation/       New system, step A1: records, trace and replay. Not used by any route yet
+│   ├── models.py        Typed records of a case
+│   ├── events.py        Trace events, and who may write each one
+│   ├── transitions.py   apply_event(): the only way state changes
+│   └── trace.py         Recorder, integrity check, replay
 └── reporting/           Output
     ├── report_agent.py, report_runner.py, search.py   Report text
     ├── report_service.py, pdf_service.py              JSON, Markdown, PDF
@@ -68,7 +73,7 @@ POST /api/analyze
 
 | Package | May import from |
 |---|---|
-| `core` | nothing |
+| `core`, `investigation` | nothing |
 | `media`, `detectors`, `llm` | `core` |
 | `forensics` | `core`, `media` |
 | `reporting` | `core`, `llm` |
@@ -84,8 +89,10 @@ POST /api/analyze
 | A language model provider | `llm/provider_factory.py` and `core/config.py` |
 | An upload check | `media/validation.py` |
 | A route | `api/routes.py` |
+| A trace event | `investigation/`. Read `docs/INVESTIGATION_TRACE.md` first |
 
 ## Things to know
 
+- **`investigator/` and `investigation/` are different.** The first is the current pipeline. The second is the new system and has no agent yet.
 - **Sightengine is the only real detector.** Language models give opinions, and the measurements in `forensics/` have no validated normal range.
 - **`forensics/ela.py` and `fft.py` are not copies of the versions in `image_pipeline.py`.** The first set measures the full-size image; the second makes 384-pixel diagnostic pictures. Their numbers differ.

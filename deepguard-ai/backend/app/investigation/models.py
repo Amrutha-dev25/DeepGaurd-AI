@@ -1,0 +1,379 @@
+"""Typed records of an investigation.
+
+Every record is frozen and refuses unknown fields. Tool names, evidence types and
+arguments are open strings and JSON values, so new tools need no change here.
+Statuses, actors and phases are closed lists, because the rules depend on them.
+"""
+
+from enum import StrEnum
+from typing import Annotated, Literal
+
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    model_validator,
+)
+
+
+class Record(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+
+def _not_blank(text: str) -> str:
+    if not text.strip():
+        raise ValueError("must not be blank")
+    return text
+
+
+Text = Annotated[str, Field(max_length=400), AfterValidator(_not_blank)]
+Statement = Annotated[str, Field(max_length=2000), AfterValidator(_not_blank)]
+Name = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,99}$")]
+Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+Count = Annotated[int, Field(ge=0, strict=True)]
+
+CaseId = Annotated[str, Field(pattern=r"^case-[0-9a-f]{32}$")]
+ObjectiveId = Annotated[str, Field(pattern=r"^obj-[1-9]\d*$")]
+StepId = Annotated[str, Field(pattern=r"^step-[1-9]\d*$")]
+ActionId = Annotated[str, Field(pattern=r"^act-[1-9]\d*$")]
+EvidenceId = Annotated[str, Field(pattern=r"^ev-[1-9]\d*$")]
+FindingId = Annotated[str, Field(pattern=r"^find-[1-9]\d*$")]
+
+
+# ── Who decided ──────────────────────────────────────────────────────
+
+
+class ActorKind(StrEnum):
+    MODEL = "model"  # a language model's decision
+    RULES = "rules"  # the rule-based investigator's decision
+    CODE = "code"  # the system itself: gate, tools, limits, validator
+
+
+class Actor(Record):
+    """Name and version are required: "a model" is not enough to repeat a result."""
+
+    kind: ActorKind
+    name: Name
+    version: Name
+
+
+# ── What was submitted ───────────────────────────────────────────────
+
+
+class InputMode(StrEnum):
+    MEDIA_ONLY = "media_only"
+    CLAIM = "claim"
+    CLAIMS = "claims"
+    QUESTION = "question"
+
+
+class Media(Record):
+    """The file, without its path or its name. `facts` holds what intake measured."""
+
+    media_id: Name
+    sha256: Sha256
+    media_type: Annotated[str, Field(pattern=r"^(image|video)/[a-z0-9.+-]+$")]
+    size_bytes: Count
+    facts: dict[Name, JsonValue] = {}
+
+
+class CaseInput(Record):
+    """`mode` describes what the user sent. One claim can still become several objectives."""
+
+    mode: InputMode
+    media: Media
+    statements: tuple[Statement, ...] = ()
+
+    @model_validator(mode="after")
+    def _statements_match_mode(self) -> "CaseInput":
+        n = len(self.statements)
+        ok = {InputMode.MEDIA_ONLY: n == 0, InputMode.CLAIM: n == 1, InputMode.CLAIMS: n >= 2, InputMode.QUESTION: n == 1}
+        if not ok[self.mode]:
+            raise ValueError(f"mode '{self.mode}' does not fit {n} statement(s)")
+        return self
+
+
+# ── Objectives and plan ──────────────────────────────────────────────
+
+
+class ObjectiveKind(StrEnum):
+    METADATA_CONSISTENCY = "metadata_consistency"
+    EDITING_SOFTWARE = "editing_software"
+    FILE_STRUCTURE = "file_structure"
+    RESAVING = "resaving"
+    LOCAL_DUPLICATION = "local_duplication"
+    VIDEO_CONTINUITY = "video_continuity"
+    PROVENANCE_MARK = "provenance_mark"
+    MEASURABLE_PROPERTY = "measurable_property"
+    OUTSIDE_CONTEXT = "outside_context"
+    OTHER = "other"
+
+
+class FromStatement(Record):
+    type: Literal["statement"] = "statement"
+    index: Count
+    quote: Statement  # the user's exact words
+
+
+class FromFact(Record):
+    type: Literal["fact"] = "fact"
+    fact: Name  # a key of Media.facts
+
+
+class FromEvidence(Record):
+    type: Literal["evidence"] = "evidence"
+    evidence_id: EvidenceId
+
+
+class Objective(Record):
+    objective_id: ObjectiveId
+    kind: ObjectiveKind
+    question: Text
+    source: Annotated[FromStatement | FromFact | FromEvidence, Field(discriminator="type")]
+
+
+class PlanStep(Record):
+    step_id: StepId
+    objective_id: ObjectiveId
+    purpose: Text
+    tool_id: Name | None = None
+
+
+class Plan(Record):
+    """A complete plan. A revision is a new version that names what caused it."""
+
+    version: Annotated[int, Field(ge=1, strict=True)]
+    steps: tuple[PlanStep, ...]
+    reason: Text
+    triggered_by: ActionId | None = None
+
+
+# ── Tool calls and evidence ──────────────────────────────────────────
+
+
+class ErrorInfo(Record):
+    """Written by our code. Never put an exception's own text here: it can hold paths."""
+
+    code: Name
+    message: Text
+    retryable: bool = False
+
+
+class ToolRef(Record):
+    tool_id: Name
+    version: Name
+    fingerprint: Sha256 | None = None
+
+
+class ArtifactRef(Record):
+    """An output too large for the trace, such as a video frame, named by its hash."""
+
+    sha256: Sha256
+    media_type: Name
+    size_bytes: Count
+
+
+class ToolCall(Record):
+    action_id: ActionId
+    objective_ids: Annotated[tuple[ObjectiveId, ...], Field(min_length=1)]
+    tool_id: Name
+    arguments: dict[Name, JsonValue] = {}
+    reason: Text
+    step_id: StepId | None = None
+
+
+class ActionStatus(StrEnum):
+    REQUESTED = "requested"
+    REFUSED = "refused"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    TIMED_OUT = "timed_out"
+    INTERRUPTED = "interrupted"  # the app stopped before a result was recorded
+
+
+class EvidenceStrength(StrEnum):
+    MEASURED = "measured"
+    STRONG = "strong"
+    WEAK = "weak"
+    CONTEXT = "context"
+
+
+class CalibratedConfidence(Record):
+    """A number is allowed only together with the evaluation that supports it."""
+
+    value: Annotated[float, Field(ge=0, le=1)]
+    calibration_report: Name
+
+
+class Evidence(Record):
+    evidence_id: EvidenceId
+    action_id: ActionId
+    tool: ToolRef
+    media_sha256: Sha256
+    evidence_type: Name
+    strength: EvidenceStrength
+    independence_group: Name
+    values: dict[Name, JsonValue]
+    untrusted_text: dict[Name, str] = {}  # copied from the file: data, never instructions
+    limits: tuple[Text, ...] = ()
+    external_provider: Name | None = None
+    validation_report: Name | None = None  # None means the tool is unvalidated
+    confidence: CalibratedConfidence | None = None
+
+
+class Action(Record):
+    """A tool call and everything that happened to it."""
+
+    call: ToolCall
+    status: ActionStatus = ActionStatus.REQUESTED
+    tool: ToolRef | None = None
+    error: ErrorInfo | None = None
+    evidence_ids: tuple[EvidenceId, ...] = ()
+    artifacts: tuple[ArtifactRef, ...] = ()
+    attempts: Count = 0
+    duration_ms: Count | None = None
+
+
+class Relation(StrEnum):
+    SUPPORTS = "supports"
+    CONTRADICTS = "contradicts"
+    NEUTRAL = "neutral"
+    UNCERTAIN = "uncertain"
+
+
+class EvidenceLink(Record):
+    evidence_id: EvidenceId
+    objective_id: ObjectiveId
+    relation: Relation
+    note: Text
+
+
+# ── Findings, validation, report ─────────────────────────────────────
+
+
+class ClaimStatus(StrEnum):
+    SUPPORTED = "supported"
+    CONTRADICTED = "contradicted"
+    UNRESOLVED = "unresolved"
+
+
+class Finding(Record):
+    """A proposal. It counts only after validation."""
+
+    finding_id: FindingId
+    objective_id: ObjectiveId
+    status: ClaimStatus
+    evidence_ids: tuple[EvidenceId, ...] = ()
+    explanation: Text
+
+    @model_validator(mode="after")
+    def _a_conclusion_cites_evidence(self) -> "Finding":
+        if self.status is not ClaimStatus.UNRESOLVED and not self.evidence_ids:
+            raise ValueError(f"a '{self.status}' finding must cite evidence")
+        return self
+
+
+class Validation(Record):
+    finding_id: FindingId
+    final_status: ClaimStatus
+    policy_version: Name
+    reasons: tuple[Text, ...] = ()
+
+
+class StopReason(StrEnum):
+    ENOUGH_EVIDENCE = "enough_evidence"
+    NO_USEFUL_STEP = "no_useful_step"
+    LIMIT_REACHED = "limit_reached"
+    INVALID_REPLIES = "invalid_replies"
+    CANCELLED = "cancelled"
+
+
+class Stop(Record):
+    reason: StopReason
+    explanation: Text
+
+
+class OverallResult(StrEnum):
+    """There is no "authentic" on purpose: no available check can establish it."""
+
+    EVIDENCE_OF_ALTERATION = "evidence_of_alteration"
+    SUSPICIOUS_NOT_ESTABLISHED = "suspicious_not_established"
+    NO_ALTERATION_EVIDENCE = "no_alteration_evidence"
+    INCONCLUSIVE = "inconclusive"
+
+
+class Outcome(Record):
+    objective_id: ObjectiveId
+    status: ClaimStatus
+    finding_id: FindingId | None = None
+
+
+class Report(Record):
+    overall: OverallResult
+    outcomes: tuple[Outcome, ...]
+    not_investigated: tuple[ObjectiveKind, ...] = ()
+    summary: Statement
+
+
+# ── The whole case ───────────────────────────────────────────────────
+
+
+class Phase(StrEnum):
+    INVESTIGATING = "investigating"
+    STOPPED = "stopped"  # no more steps; findings are being validated
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+class ModelCall(Record):
+    """Facts about one model request. The texts stay out: only their hashes are kept."""
+
+    model: Actor
+    prompt_version: Name
+    input_sha256: Sha256
+    output_sha256: Sha256 | None = None
+    input_tokens: Count | None = None
+    output_tokens: Count | None = None
+    duration_ms: Count
+    error: ErrorInfo | None = None
+
+
+class InvestigationState(Record):
+    """Computed from the trace by transitions.apply_event. Never edited directly."""
+
+    case_id: CaseId
+    input: CaseInput
+    controller: Actor  # who currently makes the investigation decisions
+    phase: Phase = Phase.INVESTIGATING
+    objectives: tuple[Objective, ...] = ()
+    plans: tuple[Plan, ...] = ()
+    actions: tuple[Action, ...] = ()
+    evidence: tuple[Evidence, ...] = ()
+    links: tuple[EvidenceLink, ...] = ()
+    findings: tuple[Finding, ...] = ()
+    validations: tuple[Validation, ...] = ()
+    model_calls: tuple[ModelCall, ...] = ()
+    stop: Stop | None = None
+    report: Report | None = None
+    failure: ErrorInfo | None = None
+    last_seq: Count
+
+    @property
+    def plan(self) -> Plan | None:
+        return self.plans[-1] if self.plans else None
+
+    @property
+    def open_action(self) -> Action | None:
+        """The tool call that still waits for the gate or for its result."""
+        last = self.actions[-1] if self.actions else None
+        return last if last and last.status in (ActionStatus.REQUESTED, ActionStatus.RUNNING) else None
+
+    def current_finding(self, objective_id: str) -> Finding | None:
+        """The latest proposal for an objective. Earlier ones stay as history."""
+        return next((f for f in reversed(self.findings) if f.objective_id == objective_id), None)
+
+    def validation_of(self, finding_id: str) -> Validation | None:
+        return next((v for v in self.validations if v.finding_id == finding_id), None)
