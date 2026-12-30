@@ -8,14 +8,17 @@ Last updated: 29 December 2026. This file tracks the rebuild. The older engineer
 |---|---|
 | Phase 0: audit | Done |
 | Task 1: foundation and structural assessment | Done, awaiting review. Docker build and live providers not verified |
-| Task 2.1: verdict logic | Done, awaiting review. Not checked with live providers |
+| Task 2.1: verdict logic | Done. Not checked with live providers |
+| Backend architecture refactor | Done, merged |
+| Frontend architecture refactor | Done on `frontend-architecture-refactor`, awaiting review |
 
 ## Current state
 
 - Installs from a clean clone on Python 3.11, 3.12 and 3.13.
 - Backend and frontend start without API keys and communicate.
-- 183 offline backend tests and 3 frontend tests pass.
-- Final verdicts are decided by code in `backend/app/verdict.py`, not by a language model.
+- 267 offline backend tests, 13 frontend unit tests and 16 browser tests pass.
+- Final verdicts are decided by code in `backend/app/core/verdict.py`, not by a language model.
+- The backend is split into eight packages; see `deepguard-ai/backend/app/README.md`.
 - **No local deepfake detector.** Without external services every verdict is `inconclusive`.
 - Default models updated. None has been called with a real key.
 
@@ -24,10 +27,9 @@ Last updated: 29 December 2026. This file tracks the rebuild. The older engineer
 | ID | Issue |
 |---|---|
 | ENV | `deepguard-ai/.env` still names withdrawn models |
-| V8 | Contact form crashes the page; `npm run lint` reports it |
 | S1 | No authentication |
 | S6 | Each agent call now times out, but there is no limit for the whole request |
-| UI | Invented statistics; Playwright test cannot pass |
+| UI | Example counters and sample reports are invented, and labelled so; the contact form is disabled because nothing receives messages |
 | NPM | `npm audit` reports 13 vulnerabilities |
 | DOCKER | Image build not verified |
 
@@ -35,7 +37,7 @@ Details: `AUDIT_REPORT.md` and `TASK1_REPORT.md`.
 
 ## Next milestone
 
-To be chosen. The verdict errors listed first in `PROPOSED_ARCHITECTURE.md`, Phase 1, are fixed; V8 remains.
+To be chosen. See `PROPOSED_ARCHITECTURE.md`.
 
 ## Commands
 
@@ -44,7 +46,9 @@ From `deepguard-ai/`:
 ```bash
 uv sync                                                  # install
 uv run pytest                                            # offline tests
-cd frontend && npm test                                  # frontend verdict tests
+cd frontend && npm test                                  # frontend unit tests
+cd frontend && npm run lint && npm run typecheck          # frontend checks
+cd frontend && npm run test:e2e                          # browser tests, offline backend
 cd backend && uv run uvicorn app.api:app --port 8000     # backend
 cd frontend && npm ci && npm run dev                     # frontend, port 3000
 ```

@@ -51,7 +51,7 @@ flowchart LR
 | `PII_REDACTION_ENABLED` | No | Security | PII redaction toggle (default: `true`) |
 | `INJECTION_DETECTION_ENABLED` | No | Security | Injection detection toggle (default: `true`) |
 
-> 💡 See [`backend/app/config.py`](../backend/app/config.py) for the full settings schema — every field maps to an uppercase env var.
+> 💡 See [`backend/app/core/config.py`](../backend/app/core/config.py) for the full settings schema — every field maps to an uppercase env var.
 
 ## Health Check Endpoints
 
@@ -69,7 +69,7 @@ flowchart LR
 |---------|-------|-------|
 | Cloud Run request timeout | `120s` | Platform level (max request duration) |
 | App-level timeout | `240s` | `REQUEST_TIMEOUT_SECONDS` in env |
-| Eval script timeout | `300s` | `backend/tests/eval/` scripts |
+| Eval script timeout | `300s` | `backend/tests/live/eval/` scripts |
 | Docker HEALTHCHECK interval | `30s` | Container health polling |
 
 ## Next Steps

@@ -66,11 +66,22 @@ npm run preview
 
 Run from `frontend/`. Serves the built output from `frontend/dist/` locally so you can verify the production build before deploying.
 
+### Check and test
+
+```
+npm run lint
+npm run typecheck
+npm test
+npm run test:e2e
+```
+
+Run from `frontend/`. ESLint, TypeScript, unit tests, and browser tests against the real backend in offline mode. See [`frontend/README.md`](../frontend/README.md).
+
 ---
 
 ## Health Checks
 
-All health endpoints are defined in `backend/app/api.py` and return a simple JSON response. Use these to verify the backend is running.
+All health endpoints are defined in `backend/app/api/routes.py` and return a simple JSON response. Use these to verify the backend is running.
 
 ```
 curl http://localhost:8000/health
@@ -104,7 +115,7 @@ Expected: `{"status":"ready"}`
 curl -X POST http://localhost:8000/api/analyze -F "file=@/path/to/image.jpg"
 ```
 
-Uploads an image file to the `/api/analyze` endpoint (defined in `backend/app/api.py:147`). Returns a JSON response with moderation analysis results. Replace `/path/to/image.jpg` with the actual path to an image file.
+Uploads an image file to the `/api/analyze` endpoint (defined in `backend/app/api/routes.py`). Returns a JSON response with moderation analysis results. Replace `/path/to/image.jpg` with the actual path to an image file.
 
 ---
 
@@ -121,7 +132,7 @@ Run from `backend/`. Discovers and runs all tests under `backend/tests/` with ve
 ### Specific test files
 
 ```
-uv run pytest tests/test_pipeline.py tests/test_sightengine_parser.py -v
+uv run pytest tests/unit -v
 ```
 
 Run from `backend/`. Limits execution to the listed test files. Useful when iterating on a specific module.
@@ -129,7 +140,7 @@ Run from `backend/`. Limits execution to the listed test files. Useful when iter
 ### E2E tests
 
 ```
-uv run pytest tests/e2e/ -v
+uv run pytest tests/integration/e2e/ -v
 ```
 
 Run from `backend/`. Runs end-to-end tests that hit external APIs (SightEngine, Groq, etc.). Requires valid credentials in `.env`. Use before cutting a release.
@@ -146,12 +157,12 @@ Run from the project root. Requires Playwright browsers to be installed (`npx pl
 
 ## Evaluation Suite
 
-Evaluation scripts live in `backend/tests/eval/run_evaluation.py`. They send test images to a running backend and write results to a report file.
+Evaluation scripts live in `backend/tests/live/eval/run_evaluation.py`. They send test images to a running backend and write results to a report file.
 
 ### Dry run (list files without making requests)
 
 ```
-uv run python tests/eval/run_evaluation.py --dry-run
+uv run python tests/live/eval/run_evaluation.py --dry-run
 ```
 
 Run from `backend/`. Prints which test images would be sent and what output file would be written, without actually making any HTTP requests. Use this to verify your dataset configuration.
@@ -159,7 +170,7 @@ Run from `backend/`. Prints which test images would be sent and what output file
 ### Full evaluation (requires running backend)
 
 ```
-uv run python tests/eval/run_evaluation.py --url http://localhost:8000
+uv run python tests/live/eval/run_evaluation.py --url http://localhost:8000
 ```
 
 Run from `backend/`. Sends each image in `eval_dataset/` to the specified backend URL and writes a results report to `eval_dataset/results.md`. Use this to benchmark model accuracy.
@@ -167,7 +178,7 @@ Run from `backend/`. Sends each image in `eval_dataset/` to the specified backen
 ### Custom output file
 
 ```
-uv run python tests/eval/run_evaluation.py --url http://localhost:8000 --output /path/to/custom.md
+uv run python tests/live/eval/run_evaluation.py --url http://localhost:8000 --output /path/to/custom.md
 ```
 
 Run from `backend/`. Same as above but writes the report to a custom path instead of the default.

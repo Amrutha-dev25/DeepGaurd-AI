@@ -40,7 +40,7 @@
 |----------|----------|-------------|
 | `VITE_API_URL` | Yes | Backend Cloud Run URL (e.g. `https://deepguard-ai-xxxx.a.run.app`) |
 
-The frontend reads this at runtime via `import.meta.env.VITE_API_URL` (see [`frontend/src/utils/api.ts`](../frontend/src/utils/api.ts)). If unset, it falls back to `http://localhost:8000`.
+The frontend reads this at runtime via `import.meta.env.VITE_API_URL` (see [`frontend/src/services/apiClient.ts`](../frontend/src/services/apiClient.ts)). If unset, it falls back to `http://localhost:8000`.
 
 ### Preview Environment
 
