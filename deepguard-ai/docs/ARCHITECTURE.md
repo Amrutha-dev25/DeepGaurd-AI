@@ -7,7 +7,7 @@ User Upload (multipart POST /api/analyze)
         │
         ▼
 ┌──────────────────────────────────────────────────────┐
-│ 1. Guardrails  (app/guardrails/)                     │
+│ 1. Guardrails  (app/media/)                          │
 │    • validate_extension — reject .exe, .zip, .scr    │
 │    • validate_path_traversal — reject ../ in filename │
 │    • check_user_input — injection detection patterns  │
@@ -18,7 +18,7 @@ User Upload (multipart POST /api/analyze)
         │
         ▼
 ┌──────────────────────────────────────────────────────┐
-│ 2. Preprocessing  (app/preprocessing/)               │
+│ 2. Preprocessing  (app/forensics/)                   │
 │    ┌─ Image: resize → CLAHE → denoise → ELA → FFT    │
 │    │         → DCT → wavelet → edge maps → metadata  │
 │    │         → hashing (SHA-256 + pHash)              │
@@ -32,7 +32,7 @@ User Upload (multipart POST /api/analyze)
         │
         ▼
 ┌──────────────────────────────────────────────────────┐
-│ 3. Forensic Context  (app/tools/)                    │
+│ 3. Forensic Context  (app/forensics/)                │
 │    • collect_forensic_context() calls every tool:     │
 │      - ELA (Error Level Analysis)                     │
 │      - EXIF metadata extraction                       │
@@ -50,7 +50,7 @@ User Upload (multipart POST /api/analyze)
         │
         ▼
 ┌──────────────────────────────────────────────────────┐
-│ 4. Router Agent  (app/agents/router_agent.py)        │
+│ 4. Router Agent  (app/investigator/router_agent.py)  │
 │    Classifies: file_type, face_present, viable, etc.  │
 │    ┌─ Primary: Groq (llama-3.3-70b-versatile)        │
 │    ├─ Fallback 1: Gemini (2.5-flash) [conditional]   │
@@ -62,7 +62,7 @@ User Upload (multipart POST /api/analyze)
         │
         ▼
 ┌──────────────────────────────────────────────────────┐
-│ 5. Analysis Agent  (app/agents/analysis_agent.py)    │
+│ 5. Analysis Agent (app/investigator/analysis.py)     │
 │    Produces verdict: fake/real/inconclusive           │
 │    ┌─ Primary: Sightengine REST API (deepfake+genai) │
 │    │   • For images: single API call                 │
@@ -77,18 +77,16 @@ User Upload (multipart POST /api/analyze)
         │
         ▼
 ┌──────────────────────────────────────────────────────┐
-│ 5b. Evidence Sufficiency Gate (app/runner.py)        │
+│ 5b. Detector gate (app/investigator/analysis.py)     │
 │    • Sightengine ≥0.8 → verdict final, skip supervisor│
-│    • Sightengine 0.55-0.79 + forensic corroboration  │
-│      → CONCLUDE (fast path, no investigation)         │
-│    • Conflicting evidence or uncertainty              │
+│    • Anything lower, or no Sightengine result         │
 │      → enter Supervisor loop                          │
 └──────────────────────────────────────────────────────┘
         │
         ▼
 ┌──────────────────────────────────────────────────────┐
-│ 5c. Supervisor Agent (app/agents/supervisor_agent.py)│
-│    Bounded investigation loop (max 2 rounds).         │
+│ 5c. Supervisor (app/investigator/supervisor_agent.py)│
+│    Bounded investigation loop (max 3 rounds).         │
 │    Reasons about CAPABILITIES, not provider names:    │
 │    • large_multimodal_reasoning — high-accuracy       │
 │      forensic analysis of fine visual detail          │
@@ -97,13 +95,13 @@ User Upload (multipart POST /api/analyze)
 │    • general_multimodal_verifier — independent        │
 │      third opinion when the first two disagree        │
 │                                                        │
-│    Supervisor action=CONCLUDE → take best evidence,   │
-│      proceed to Report Agent                          │
+│    Supervisor action=CONCLUDE → stop; the verdict is  │
+│      decided in app/core/verdict.py                   │
 │    Supervisor action=GET_SECOND_OPINION → run another │
 │      provider with the requested capability           │
 │    Supervisor action=INCONCLUSIVE_STOP → no untried   │
-│      capability would resolve the split; mark verdict │
-│      inconclusive and proceed to Report Agent         │
+│      capability would help; stop. The verdict is still│
+│      decided in app/core/verdict.py                   │
 │                                                        │
 │    Convergence check each round:                       │
 │    • AGREE — all providers agree on direction          │
@@ -113,7 +111,7 @@ User Upload (multipart POST /api/analyze)
         │
         ▼
 ┌──────────────────────────────────────────────────────┐
-│ 6. Report Agent  (app/agents/report_agent.py)        │
+│ 6. Report Agent  (app/reporting/report_agent.py)     │
 │    Generates narrative forensic report (readable      │
 │    text, does NOT re-decide the verdict).             │
 │    ┌─ Primary: Groq (llama-3.3-70b-versatile)        │
@@ -124,7 +122,7 @@ User Upload (multipart POST /api/analyze)
         │
         ▼
 ┌──────────────────────────────────────────────────────┐
-│ 7. Output Assembly  (app/runner.py + app/api.py)     │
+│ 7. Output  (app/reporting/result.py + app/api/)      │
 │    • build_report_json() — structured JSON            │
 │    • format_report_markdown() — human-readable MD     │
 │    • generate_pdf() — PDF via fpdf2                   │
@@ -149,7 +147,7 @@ pipeline — the next provider in the chain handles it.
 † Sightengine result passes through the Evidence Sufficiency Gate. If the direction is clear
   (forensic evidence corroborates Sightengine), the pipeline CONCLUDEs without supervisor
   investigation. If conflicting or uncertain, the Supervisor agent drives a bounded loop
-  (max 2 rounds) requesting specific analysis capabilities until convergence or
+  (max 3 rounds) requesting specific analysis capabilities until convergence or
   INCONCLUSIVE_STOP.
 
 Rate-limit errors trigger immediate retry (exponential backoff, configurable count).
@@ -181,8 +179,8 @@ or enter the Supervisor-driven investigation loop:
 
 ### The Supervisor Investigation Loop
 
-The Supervisor agent (`app/agents/supervisor_agent.py`) runs inside a bounded loop
-(max 2 rounds). It does NOT determine whether media is real or fake — it decides
+The Supervisor agent (`app/investigator/supervisor_agent.py`) runs inside a bounded loop
+(max 3 rounds). It does NOT determine whether media is real or fake — it decides
 whether to stop or continue gathering evidence, and what kind of evidence to request next.
 
 The Supervisor reasons about **capabilities**, not provider names. The capability map:
@@ -255,7 +253,7 @@ result as a single evidence entry.
 
 ### Parser v3 (current)
 
-`backend/app/providers/sightengine.py` implements parser version `v3`:
+`backend/app/detectors/sightengine.py` implements parser version `v3`:
 
 1. Explicitly reads `result["deepfake"]["prob"]` and `result["genai"]["prob"]`
 2. Also reads legacy `result["type"]["{key}"]` shape (numeric values)
@@ -270,7 +268,7 @@ was removed in the v3 refactor. The explicit `deepfake`/`genai` keys are authori
 Each agent call creates its own `InMemorySessionService`, session, and Runner.
 This prevents conversation-history contamination between stages.
 
-The generator from `runner.run_async()` is explicitly `aclose()`'d in a `finally`
+The generator from `runner.run_async()` (in `app/llm/agent_runner.py`) is explicitly `aclose()`'d in a `finally`
 block to prevent OpenTelemetry context leaks when the generator is garbage-collected
 in a different asyncio context.
 
@@ -280,21 +278,21 @@ in a different asyncio context.
 
 | Tool | File | What It Checks | Notes |
 |------|------|---------------|-------|
-| **ELA** | `tools/ela.py` | JPEG recompression error (mean_diff > 1.8 threshold) | Hardcoded threshold |
-| **EXIF** | `tools/exif.py` | Camera make/model, editing software, GPS, timestamps | Videos return empty (correct — no EXIF) |
-| **FFT** | `tools/fft.py` | High-frequency energy ratio — upsampling artifacts | |
-| **Noise** | `tools/noise.py` | Laplacian variance — inconsistent noise patterns | |
-| **JPEG** | `tools/jpeg.py` | Block boundary artifact ratio, quantization estimation | |
-| **Clone** | `tools/clone.py` | ORB keypoint matching — copy-move forgery | Hardcoded 35px distance, 5-match thresholds |
-| **Face** | `tools/forensics.py` | Haar cascade face count | |
-| **Hash** | `tools/forensics.py` | SHA-256 + pHash | Video pHash returns "n/a (video)" |
-| **Search** | `tools/search.py` | Tavily web search (optional) | |
-| **Temporal** | `tools/temporal.py` | Video frame diff, motion score, scene changes | |
+| **ELA** | `forensics/ela.py` | JPEG recompression error (mean_diff > 1.8 threshold) | Hardcoded threshold |
+| **EXIF** | `media/exif.py` | Camera make/model, editing software, GPS, timestamps | Videos return empty (correct — no EXIF) |
+| **FFT** | `forensics/fft.py` | High-frequency energy ratio — upsampling artifacts | |
+| **Noise** | `forensics/noise.py` | Laplacian variance — inconsistent noise patterns | |
+| **JPEG** | `forensics/jpeg.py` | Block boundary artifact ratio, quantization estimation | |
+| **Clone** | `forensics/clone.py` | ORB keypoint matching — copy-move forgery | Hardcoded 35px distance, 5-match thresholds |
+| **Face** | `forensics/faces.py` | Haar cascade face count | |
+| **Hash** | `media/hashing.py` | SHA-256 + pHash | Video pHash returns "n/a (video)" |
+| **Search** | `reporting/search.py` | Tavily web search (optional) | |
+| **Temporal** | `forensics/temporal.py` | Video frame diff, motion score, scene changes | |
 
 ### What's NOT Implemented
 
-- No ML ensemble or classifier fusion (the `_fuse_confidence` function was removed — see
-  `runner.py` history)
+- No ML ensemble or classifier fusion. An old, unvalidated attempt is kept unused in
+  `forensics/confidence_fusion.py`
 - No EXIF-based AI tool detection is data-driven (it checks known software names, not
   actual algorithmic detection)
 
@@ -312,7 +310,7 @@ in a different asyncio context.
 
 ## Environment Variables (Full Reference)
 
-See `backend/app/config.py:Settings` class for the full authoritative list. All are
+See `backend/app/core/config.py:Settings` class for the full authoritative list. All are
 loaded from `.env` file via `pydantic-settings`. Key groups:
 
 ```
@@ -360,15 +358,11 @@ docker run -p 8000:8000 --env-file .env deepguard-ai
 
 ```
 backend/tests/
-├── test_pipeline.py          # 47 unit tests (forensics, guardrails, agents, config, services)
-├── test_sightengine_parser.py  # 7 parser schema tests
-├── e2e_verify_all.py         # Offline pipeline verification (no API calls)
-└── e2e/                      # Live-API tests (requires .env keys)
-    ├── conftest.py           # Test server + image/video factories
-    ├── test_real_image_api.py
-    └── test_real_video_api.py
+├── unit/                     # Tools, settings, parsing, architecture rules
+├── integration/              # Pipeline, verdicts, failures, local server
+└── live/                     # Evaluation and manual scripts (not run by pytest)
 
-frontend/tests/e2e/           # Playwright tests (requires npm install @playwright/test)
-    ├── upload-and-verify.spec.ts
-    └── test_fixtures/sample.jpg
+frontend/tests/
+├── unit/                     # Verdict display and response mapping
+└── e2e/                      # Browser tests against the offline backend
 ```

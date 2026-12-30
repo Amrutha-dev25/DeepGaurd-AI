@@ -143,18 +143,15 @@ flowchart TD
 deepguard-ai/
 ├── backend/
 │   ├── app/
-│   │   ├── agents/             # ADK agent definitions + provider factory
-│   │   ├── guardrails/         # Input validation, injection detection, schema enforcement
-│   │   ├── preprocessing/      # Image/video computer vision pipeline
-│   │   ├── providers/          # Sightengine API client
-│   │   ├── services/           # Report builder (JSON/MD/PDF), audit logging
-│   │   ├── tools/              # Forensic tools (ELA, EXIF, FFT, noise, clone, etc.)
-│   │   ├── api.py              # FastAPI entry point
-│   │   ├── config.py           # Pydantic settings from .env
-│   │   └── runner.py           # ADK orchestrator with fallback chains
-│   ├── tests/
-│   │   ├── eval/               # Evaluation suite
-│   │   └── ...                 # Unit tests + E2E tests
+│   │   ├── api/                # FastAPI app, routes, response shape
+│   │   ├── core/               # Settings and verdict rules
+│   │   ├── media/              # Upload checks, frames, metadata, hashes
+│   │   ├── forensics/          # ELA, FFT, noise and other measurements
+│   │   ├── detectors/          # Sightengine client
+│   │   ├── llm/                # Model providers and agent calls
+│   │   ├── investigator/       # Pipeline, agents, supervisor loop
+│   │   └── reporting/          # Report text, JSON, PDF, audit log
+│   ├── tests/                  # unit/, integration/, live/
 ├── frontend/                   # React 19 + Vite + TypeScript UI
 ├── deployment/                 # Docker, Cloud Run, Vercel, Terraform
 ├── docs/                       # Architecture docs, command reference
@@ -261,7 +258,7 @@ None are required to start. To get real or fake verdicts you need Sightengine, o
 | `GOOGLE_API_KEY` | Gemini supervisor and vision fallback |
 | `TAVILY_API_KEY` | Web search in the report agent |
 | `OFFLINE_MODE` | `true` blocks every external call, even when keys are set |
-| `*_MODEL` | Model for each stage. Defaults are in `backend/app/config.py` |
+| `*_MODEL` | Model for each stage. Defaults are in `backend/app/core/config.py` |
 
 Model names start with `groq/`, `nvidia_nim/` or `gemini`. Any other name is reported at startup and skipped. Providers withdraw models regularly, so an old name in your `.env` can stop working.
 

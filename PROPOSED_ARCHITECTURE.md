@@ -1,6 +1,6 @@
 # Proposed Architecture
 
-**This is a proposal. No file has been moved and nothing here has been built.** Each phase needs your approval.
+**Status, 29 December 2026:** Phase 2 (backend moves) is done, and so are step 3.1 (frontend) and the fixes in Phase 1 except step 1.3. The investigator, local detector and the rest of Phase 3 are not built. Each remaining phase needs your approval.
 
 ## 1. Recommendation
 
@@ -122,7 +122,9 @@ Each step is one commit, with all tests passing before and after. Moves use `git
 | 1.2 | Remove the invalid forensic ranges from the verdict path (V4) | `anomaly_regions` may be empty | Gate tests | Medium |
 | 1.3 | Add `Evidence` and `Verdict` types | None | Schema tests | Low |
 
-### Phase 2: backend moves
+### Phase 2: backend moves (done)
+
+The result differs from the table in four places. `verdict.py` is the policy module, so `core/policy.py` was not needed. The supervisor loop is in `investigator/analysis.py`. `provider_factory.py` kept its name. Only the helpers proven identical were merged: the ELA, FFT, EXIF and face functions give different results, so they stay separate.
 
 | Order | Current location | Destination | Reason | Import changes | API change | Test changes | Risk |
 |---|---|---|---|---|---|---|---|
@@ -141,13 +143,13 @@ Each step is one commit, with all tests passing before and after. Moves use `git
 
 | Order | Current location | Destination | Risk |
 |---|---|---|---|
-| 3.1 | Pages inside `frontend/src/App.tsx` | `frontend/src/pages/` | Medium |
+| 3.1 (done) | Pages inside `frontend/src/App.tsx` | `frontend/src/pages/` and `features/` | Medium |
 | 3.2 | `backend/tests/eval/`, `eval_dataset/` | `evaluation/` | Low; update script paths |
 | 3.3 | `deepguard-ai/*` | Repository root | **High**: affects `.env`, Docker, CI, the nested `.git` and every documented command. Do this last |
 
 ### Decide before Phase 3; remove only with approval
 
-`DEEPGUARD/`, `DEEPGUARD.zip`, the nested `.git`, `deployment/terraform/`, the seven scratch scripts, the duplicate `docker-compose.yml` and `start_all.bat`, `LoggerPane.tsx`, `guardrails/schema.py`, `guardrails/moderation.py` and `tools/security.py`.
+`DEEPGUARD/`, `DEEPGUARD.zip`, the nested `.git`, `deployment/terraform/`, the seven scratch scripts, the duplicate `docker-compose.yml` and `start_all.bat`, `guardrails/schema.py`, `guardrails/moderation.py` and `tools/security.py`.
 
 ## 7. Risks
 

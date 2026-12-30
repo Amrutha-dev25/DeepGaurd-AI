@@ -11,7 +11,7 @@ authors = [
 dependencies = [
     # ── ADK framework + LLM routing ──────────────────────────────────
     "google-adk[gcp]>=2.0.0,<3.0.0",
-    # Imported at startup (runner.py and ADK's LiteLlm wrapper). ADK ships it only
+    # Imported at startup (llm/agent_runner.py and ADK's LiteLlm wrapper). ADK ships it only
     # in its large "extensions" extra, so it is declared directly. 1.85.4 is the
     # version already in uv.lock; see TASK1_REPORT.md for how it was checked.
     "litellm>=1.83.7,<1.86.0",
