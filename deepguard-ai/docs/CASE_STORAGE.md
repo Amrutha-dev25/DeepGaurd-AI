@@ -43,9 +43,10 @@ with open_case(store, upload, "claim", controller, ("One take.",)) as case:
 
 ## Running a tool
 
-`execute(case, spec)` runs the one tool call that the case is waiting for. The caller supplies the `ToolSpec`; deciding which tools are allowed comes in step A3.
+`execute_requested(case, registry)` handles the one tool call that the case is waiting for. The gate decides first, and a refusal is recorded as `tool_refused`: see [TOOL_REGISTRY.md](TOOL_REGISTRY.md). `execute()` is the internal step after the gate.
 
 - The stored file is hashed before and after the run. If it changed, there is no evidence, only the error `media_changed`.
+- Output must match the tool's manifest. If not, there is no evidence, only the error `invalid_result`.
 - Success, failure, timeout and crash all end in one recorded event. The case can go on.
 - Evidence is always recorded as `weak`, because no tool is validated. A tool cannot say how strong its own evidence is.
 - Text copied from the file is kept apart, in `untrusted_text`.

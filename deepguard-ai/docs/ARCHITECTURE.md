@@ -7,8 +7,8 @@ A new investigation system is being built beside it in small steps. **No route u
 | Step | Content | State |
 |---|---|---|
 | A1 | Case state, trace, replay: [INVESTIGATION_TRACE.md](INVESTIGATION_TRACE.md) | Done |
-| A2 | Intake and case storage: [CASE_STORAGE.md](CASE_STORAGE.md). Isolated tool runner: [TOOL_RUNNER.md](TOOL_RUNNER.md) | Done, awaiting review |
-| A3 | Tool registry, manifests, approval | Not started |
+| A2 | Intake and case storage: [CASE_STORAGE.md](CASE_STORAGE.md). Isolated tool runner: [TOOL_RUNNER.md](TOOL_RUNNER.md) | Done |
+| A3 | Tool manifests, registry, approval, gate: [TOOL_REGISTRY.md](TOOL_REGISTRY.md) | Done, awaiting review. No tool is approved |
 | A4 | Forensic tools | Not started |
 | A5 | Claim policy and report | Not started |
 | A6 | Investigation loop, limits, recovery | Not started |

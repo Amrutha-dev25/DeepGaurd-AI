@@ -47,8 +47,15 @@ app/
 │   ├── trace.py         Recorder, integrity check, replay
 │   ├── storage.py       CaseStore: private case folders, reopening, deleting
 │   ├── intake.py        open_case(): checks a file and binds it to a new case
-│   └── execution.py     execute(): runs the requested tool and records the outcome
-├── tools/               New system, step A2: runs one tool in its own process. No forensic tools yet
+│   └── execution.py     execute_requested(): gate, run, record the outcome
+├── tools/               New system, steps A2 and A3. No forensic tools yet
+│   ├── manifest.py      Strict form of a tool's manifest.json
+│   ├── fingerprint.py   Finds and hashes all project code that a tool runs
+│   ├── registry.py      Which tools are approved and unchanged
+│   ├── gate.py          Decides on each requested tool call
+│   ├── approve.py       Command for the developer. The app never imports it
+│   ├── tools.lock       Approved versions and fingerprints. Empty so far
+│   ├── builtin/         One folder per tool. Empty until step A4
 │   ├── contract.py      What a tool is, receives and may return
 │   ├── runner.py        run_isolated(): starts, limits and stops the process
 │   ├── worker.py        Runs inside that process: guard, Linux limits, the tool itself
@@ -100,7 +107,7 @@ POST /api/analyze
 | An upload check | `media/validation.py` |
 | A route | `api/routes.py` |
 | A trace event | `investigation/`. Read `docs/INVESTIGATION_TRACE.md` first |
-| A tool for the new system | Wait for step A3 (registry and approval). `docs/TOOL_RUNNER.md` describes what a tool looks like |
+| A tool for the new system | New folder in `tools/builtin/`, then your approval. See `docs/TOOL_REGISTRY.md` |
 
 ## Things to know
 

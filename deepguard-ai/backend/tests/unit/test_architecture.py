@@ -86,6 +86,30 @@ def test_the_trace_format_depends_on_nothing_else(name):
         f"app.investigation.{x}" for x in ("storage", "intake", "execution")}
 
 
+def _calls(path: Path) -> set[str]:
+    calls = [n.func for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))) if isinstance(n, ast.Call)]
+    return {f.id if isinstance(f, ast.Name) else getattr(f, "attr", "") for f in calls}
+
+
+def test_tools_run_only_behind_the_gate():
+    """Intake may start its own fixed file check. Everything else goes through execute_requested()."""
+    assert {name for name, path in MODULES.items() if "run_isolated" in _calls(path)} == {
+        "app.investigation.execution", "app.investigation.intake"}
+    users = {name for name, path in MODULES.items() if "app.investigation.execution" in _app_imports(path)}
+    assert not {name for name in users if "execute" in _calls(MODULES[name])}
+
+
+def test_the_app_cannot_approve_tools():
+    """Approval is a command for the developer. Nothing else may import it or write the lock file."""
+    assert not {name for name, path in MODULES.items() if "app.tools.approve" in _app_imports(path)}
+    code = "import sys, app.api, app.investigation.execution; print('app.tools.approve' in sys.modules)"
+    out = subprocess.run([sys.executable, "-c", code], cwd=BACKEND, capture_output=True, text=True, timeout=120)
+    assert out.stdout.split()[-1:] == ["False"], out.stderr
+    assert {name for name, path in MODULES.items()
+            if "tools.lock" in path.read_text(encoding="utf-8")} <= {
+                "app.tools.approve", "app.tools.registry"}
+
+
 def test_no_circular_imports():
     graph = {name: _app_imports(path) - {name} for name, path in MODULES.items()}
 

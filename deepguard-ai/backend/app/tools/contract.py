@@ -1,11 +1,12 @@
 """What a tool is, what it receives and what it may return.
 
 A ToolSpec is written in code by a developer. It never comes from a model, a user or
-a file. Step A3 adds manifests, approval and discovery on top of it.
+a file. For approved tools, gate.py builds it from the manifest and the approved code.
 """
 
 import hashlib
 import importlib.util
+import json
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -16,6 +17,17 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 MAX_ARGUMENT_BYTES = 16 * 1024
 
 _Key = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,99}$")]
+
+
+@dataclass(frozen=True)
+class LockedCode:
+    """Every project file a tool may run, with its SHA-256. Paths are relative to `root`."""
+
+    root: Path
+    files: dict[str, str]
+
+    def fingerprint(self) -> str:
+        return hashlib.sha256(json.dumps(self.files, sort_keys=True).encode()).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -31,9 +43,12 @@ class ToolSpec:
     max_result_bytes: int = 128 * 1024
     max_work_bytes: int = 64 * 1024 * 1024
     max_artifacts: int = 20
+    code: LockedCode | None = None  # set for approved tools: nothing else may run
 
     def fingerprint(self) -> str:
-        """SHA-256 of the file that holds the tool, found without running it."""
+        """Of all locked code, or else of the one file that holds the tool. Runs nothing."""
+        if self.code:
+            return self.code.fingerprint()
         found = importlib.util.find_spec(self.entry.partition(":")[0])
         if found is None or not found.origin:
             raise ValueError(f"no such tool module: {self.entry}")

@@ -1,0 +1,25 @@
+{
+  "id": "measure_size",
+  "version": "1.0.0",
+  "category": "structure",
+  "media_types": ["image/jpeg", "image/png"],
+  "summary": "TEST ONLY: report the size of the file",
+  "arguments": {
+    "detail": {"type": "choice", "description": "How much to report", "required": true, "options": ["short", "full"]},
+    "count": {"type": "integer", "description": "How many bytes to list", "required": false, "minimum": 1, "maximum": 16}
+  },
+  "output": {
+    "size_bytes": {"type": "integer", "description": "Size of the file", "required": true},
+    "known_type": {"type": "boolean", "description": "Whether the type is known", "required": true},
+    "first_bytes": {"type": "number_list", "description": "The first bytes", "required": false}
+  },
+  "text_output": ["start"],
+  "artifact_types": [],
+  "evidence_type": "file_structure",
+  "independence_group": "test_only",
+  "cannot_show": ["Anything about editing"],
+  "validation": {"status": "unvalidated", "report": null},
+  "permissions": {"network": "none", "files": "case_media_read_only"},
+  "limits": {"seconds": 60, "memory_mb": 2048},
+  "provenance": {"author": "project tests", "licence": "MIT", "source": "builtin"}
+}

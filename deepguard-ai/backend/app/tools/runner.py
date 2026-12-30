@@ -117,6 +117,8 @@ def _read_result(spec: ToolSpec, work_dir: Path, storage_root: Path) -> tuple[To
             raise ValueError
     except (ValueError, RecursionError):
         return None, "invalid_result", "The tool returned something that is not a valid result."
+    if result.get("changed"):
+        return None, "code_changed", "The tool needed code that is not the approved code."
     if result.get("blocked"):
         return None, "blocked_access", "The tool tried to use a file, program or connection it may not use."
     if "error" in result:
@@ -132,7 +134,8 @@ def _read_result(spec: ToolSpec, work_dir: Path, storage_root: Path) -> tuple[To
     names = {a.file for a in output.artifacts}
     if len(names) != len(output.artifacts) or not all(is_regular_file(work_dir / name) for name in names):
         return None, "invalid_result", "The tool named an output file that does not exist, or named one twice."
-    if _mentions_path(result["output"], (os.path.normcase(str(storage_root)), os.path.normcase(str(_CODE_ROOT)))):
+    private = (storage_root, _CODE_ROOT, spec.code.root if spec.code else _CODE_ROOT)
+    if _mentions_path(result["output"], tuple(os.path.normcase(str(p)) for p in private)):
         return None, "invalid_result", "The result contained a path of this computer."
     return output, "", ""
 
@@ -162,7 +165,8 @@ def run_isolated(
 
     (work_dir / "request.json").write_text(json.dumps({
         "entry": spec.entry, "arguments": arguments, "media": str(media), "storage_root": str(storage_root),
-        "code_root": str(_CODE_ROOT), "libraries": _libraries(), "prefixes": [sys.prefix, sys.base_prefix],
+        "code_root": str(spec.code.root if spec.code else _CODE_ROOT),
+        "code_files": spec.code.files if spec.code else None, "libraries": _libraries(), "prefixes": [sys.prefix, sys.base_prefix],
         "memory_mb": spec.memory_mb, "file_bytes": spec.max_work_bytes,
         "timeout_s": spec.timeout_s, "parent": os.getpid(),
     }), encoding="utf-8")
