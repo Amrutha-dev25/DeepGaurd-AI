@@ -2,7 +2,7 @@
 
 Step A3 of the new investigation system: `backend/app/tools/`. It decides **which** tools may run. How they run is described in [TOOL_RUNNER.md](TOOL_RUNNER.md).
 
-**There are no forensic tools yet, and `tools.lock` is empty.** There is no agent and no investigation loop. No API route uses this.
+**A tool works only after you approved it.** The code of the six tools of step A4 is here (see [FORENSIC_TOOLS.md](FORENSIC_TOOLS.md)), but `tools.lock` was delivered empty. There is no agent and no investigation loop. No API route uses this.
 
 ## The rule
 
@@ -23,7 +23,7 @@ app/tools/builtin/scan_timeline/
 └── other.py         helpers, if needed. Only .py files and manifest.json may be here
 ```
 
-It may import Python's library, installed packages, its own folder, and the shared project code in `app.core`, `app.media` and `app.forensics`. Any other project import is refused.
+It may import Python's library, installed packages, its own folder, and the shared project code in `app.core`, `app.media` and `app.forensics`. Any other project import is refused. The six built-in tools use only `app/media/file_parts.py`, so that few changes elsewhere end their approval.
 
 ## The manifest
 
@@ -38,7 +38,7 @@ Every field is required, and unknown fields are refused. See `tests/contract/sam
 | `output`, `text_output`, `artifact_types` | Everything the tool may return. Other output is not accepted as evidence |
 | `permissions` | Only `network: none` and `files: case_media_read_only` exist |
 | `limits` | At most 120 seconds and 2048 MB |
-| `validation` | Only `unvalidated` exists so far |
+| `validation` | `unvalidated`, or `tested` with the name of the report for exactly this version. `tested` means measured, not reliable |
 | `provenance` | Author, a licence from a fixed list, `builtin` |
 
 Text copied from the media file loses control and invisible characters, and is cut at 500 characters.
@@ -53,7 +53,7 @@ python -m app.tools.approve approve scan_timeline
 ```
 
 1. Run the contract tests: `pytest tests/contract`. They pick up a new folder by themselves.
-2. Read the code and the manifest. Look for instructions hidden in the texts.
+2. Read the code, the manifest and the report in `docs/tool_reports/`. Look for instructions hidden in the texts.
 3. Run `approve`. It shows the manifest, all files that will be locked and the fingerprint. Type the tool's name and version to confirm.
 4. Review the change in `tools.lock`, commit it, and restart the app.
 
@@ -92,6 +92,7 @@ The third check covers a change between the gate's decision and the run. It also
 | `not_approved`, `disabled`, `retired` | No valid approval |
 | `changed`, `missing` | The files are not the approved ones, or were updated since the app started |
 | `lock_unreadable` | `tools.lock` is damaged. Then no tool runs |
+| `unhealthy` | The tool failed its health check and is off until the next start |
 | `not_permitted` | The tool asks for more than any tool may have |
 | `wrong_media_type`, `invalid_arguments` | The request does not fit the tool |
 
@@ -102,10 +103,9 @@ Intake's file check does not pass the gate. It is fixed code that nobody can cho
 - **It detects changes. It does not stop an attacker who can edit your files.** Whoever can change both the code and `tools.lock`, or the backend itself, can get past it.
 - **Installed packages are not fingerprinted.** `uv.lock` pins their versions.
 - **An approved tool is trusted.** The runner contains mistakes, but it is a development-level safeguard and not a hardened sandbox. See [TOOL_RUNNER.md](TOOL_RUNNER.md).
-- **Approval says nothing about accuracy.** All evidence counts as `weak` until a tool is measured.
+- **Approval says nothing about accuracy.** All evidence counts as `weak`, also from a tested tool.
 
 ## Later steps
 
-- **A4:** the six forensic tools, their test reports and health checks at startup.
 - **A6:** limits on calls and time per case, and switching off tools that keep failing.
 - **Stage B:** how the model is shown the tools.

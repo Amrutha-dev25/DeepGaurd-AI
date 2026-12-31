@@ -114,6 +114,12 @@ class ToolRegistry:
             raise ToolUnavailable("changed", "This tool was updated. Restart the app to use the new version.")
         return now
 
+    def switch_off(self, tool_id: str, code: str) -> None:
+        """Until the next start. health.py uses this. It can only take a tool away."""
+        if self._tools.pop(tool_id, None):
+            self.unavailable[tool_id] = code
+            logger.error("Tool %s was switched off: %s", tool_id, code)
+
     def available(self, media_type: str | None = None, category: str | None = None) -> tuple[Manifest, ...]:
         """Tools found usable at startup, sorted by ID. The gate checks again before a run."""
         manifests = (self._tools[name].manifest for name in sorted(self._tools))

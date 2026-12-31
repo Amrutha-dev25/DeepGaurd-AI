@@ -15,7 +15,9 @@ import pytest
 
 from app.tools import runner
 from app.tools.contract import RunStatus, ToolSpec
+from app.tools.manifest import MAX_SECONDS
 from app.tools.runner import run_isolated
+from tests.unit.slow_start_tool import START_SECONDS
 
 BACKEND = Path(__file__).resolve().parents[2]
 WINDOWS = sys.platform == "win32"
@@ -406,6 +408,42 @@ def test_the_tool_ends_when_the_backend_is_killed(folders):
         assert not _runs(pid)
     finally:
         backend.kill()
+
+
+# ── The start has its own limit ──────────────────────────────────────
+
+
+def slow(function, **changes):
+    return {"entry": f"tests.unit.slow_start_tool:{function}", **changes}
+
+
+def test_a_slow_start_does_not_use_up_the_time_of_the_tool(run, folders):
+    result = run("ok", **slow("ok", timeout_s=1))  # loading takes 3 seconds
+    assert result.status is RunStatus.SUCCEEDED, result
+    assert result.duration_ms >= START_SECONDS * 1000
+    assert sorted(p.name for p in (folders / "mine" / "work" / "act-0").iterdir()) == ["request.json", "result.json"]
+
+
+def test_a_start_that_never_completes_is_stopped(run, monkeypatch):
+    processes, start = [], subprocess.Popen
+    monkeypatch.setattr(runner.subprocess, "Popen", lambda *a, **k: processes.append(start(*a, **k)) or processes[-1])
+    monkeypatch.setattr(runner, "_START_SECONDS", 1)
+    result = run("ok", **slow("ok", timeout_s=60))
+    assert (result.status, result.error_code) == (RunStatus.TIMED_OUT, "start_timeout")
+    assert result.duration_ms >= 1000 and result.output.observations == ()
+    assert processes[0].returncode is not None, "the process has ended"
+
+
+def test_a_slow_start_gives_the_tool_no_extra_time(run):
+    result = run("hangs", **slow("hangs", timeout_s=1))
+    assert (result.status, result.error_code) == (RunStatus.TIMED_OUT, "timeout")
+    assert result.duration_ms >= (START_SECONDS + 1) * 1000, "its time begins after the start"
+
+
+def test_the_limits_of_a_run_are_the_documented_ones():
+    from app.investigation.intake import PROBE
+
+    assert (runner._START_SECONDS, PROBE.timeout_s, MAX_SECONDS) == (120, 60, 120)
 
 
 def test_a_tool_without_a_backend_ends_by_itself(run, monkeypatch):

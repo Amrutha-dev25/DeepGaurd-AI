@@ -43,6 +43,7 @@ class ToolSpec:
     max_result_bytes: int = 128 * 1024
     max_work_bytes: int = 64 * 1024 * 1024
     max_artifacts: int = 20
+    validation_report: str | None = None  # None: the tool was not measured
     code: LockedCode | None = None  # set for approved tools: nothing else may run
 
     def fingerprint(self) -> str:

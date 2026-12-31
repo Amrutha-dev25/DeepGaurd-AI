@@ -167,10 +167,13 @@ class Limits(_Strict):
 
 
 class ValidationStatus(_Strict):
-    """Only `unvalidated` exists so far. Test reports come in step A4."""
+    """`tested` means that a report with misses and false alarms exists in docs/tool_reports.
 
-    status: Literal["unvalidated"]
-    report: None
+    It does not mean that the tool is reliable, and it does not raise the strength of evidence.
+    """
+
+    status: Literal["unvalidated", "tested"]
+    report: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{1,39}-\d+\.\d+\.\d+$")] | None
 
 
 class Provenance(_Strict):
@@ -203,6 +206,13 @@ class Manifest(_Strict):
         texts += [part.description for part in (*self.arguments.values(), *self.output.values())]
         for text in texts:
             _one_plain_line(text)
+        return self
+
+    @model_validator(mode="after")
+    def _a_report_belongs_to_this_version(self):
+        wanted = f"{self.id}-{self.version}" if self.validation.status == "tested" else None
+        if self.validation.report != wanted:
+            raise ValueError("a tested tool names the report of exactly this version, others name none")
         return self
 
 

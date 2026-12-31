@@ -11,7 +11,7 @@ from app.tools.approve import Stop
 from app.tools.contract import ArtifactFile, Observation, ToolOutput
 from app.tools.fingerprint import ToolProblem, read_tool
 from app.tools.manifest import ManifestError, parse_manifest
-from app.tools.registry import ToolRegistry, ToolUnavailable
+from app.tools.registry import LOCK_FILE, ToolRegistry, ToolUnavailable, read_lock
 from tests.contract.workspace import BACKEND, SAMPLES, Terminal, Workspace
 
 SAMPLE = json.loads((BACKEND / SAMPLES / "measure_size" / "manifest.json").read_text())
@@ -32,6 +32,15 @@ def space(tmp_path):
 
 def test_the_sample_manifest_is_valid():
     assert build().id == TOOL
+
+
+def test_a_tested_tool_names_the_report_of_its_own_version():
+    assert build(validation={"status": "tested", "report": f"{TOOL}-1.0.0"}).validation.report
+    for wrong in (None, f"{TOOL}-1.0.1", "other_tool-1.0.0", "../report", "trust me"):
+        with pytest.raises(ManifestError):
+            build(validation={"status": "tested", "report": wrong})
+    with pytest.raises(ManifestError):
+        build(validation={"status": "unvalidated", "report": f"{TOOL}-1.0.0"})
 
 
 ARGUMENT = {"type": "number", "description": "x", "required": True, "minimum": 0, "maximum": 1}
@@ -445,4 +454,5 @@ def test_the_command_line_stops_with_an_error_code(monkeypatch, capsys):
 
 
 def test_the_registry_uses_the_real_files_by_default():
-    assert ToolRegistry().available() == ()  # until the first tool is approved in step A4
+    approved = {e.tool_id for e in read_lock(LOCK_FILE).tools if e.status == "approved"}
+    assert {m.id for m in ToolRegistry().available()} == approved

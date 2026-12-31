@@ -12,6 +12,8 @@ The `docs/` folder contains architectural documentation and developer references
 | [`CASE_STORAGE.md`](CASE_STORAGE.md) | Intake, case folders, evidence and deletion in the new system (step A2) |
 | [`TOOL_RUNNER.md`](TOOL_RUNNER.md) | How a tool runs in its own process, its limits, and what this does not protect against (step A2) |
 | [`TOOL_REGISTRY.md`](TOOL_REGISTRY.md) | Tool manifests, approval, fingerprints and the gate (step A3) |
+| [`FORENSIC_TOOLS.md`](FORENSIC_TOOLS.md) | The six forensic tools, what they cannot show, and how to read their evidence (step A4) |
+| [`tool_reports/`](tool_reports/README.md) | Measured hits, misses and false alarms of each tool |
 
 ## Quick Links
 

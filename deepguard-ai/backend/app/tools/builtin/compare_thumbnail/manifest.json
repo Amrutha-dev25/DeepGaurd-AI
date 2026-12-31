@@ -1,0 +1,37 @@
+{
+  "id": "compare_thumbnail",
+  "version": "1.0.0",
+  "category": "structure",
+  "media_types": ["image/jpeg"],
+  "summary": "Compare the picture with the small preview stored inside the file",
+  "arguments": {},
+  "output": {
+    "result": {"type": "choice", "description": "Matches: the compared part looks alike in brightness, which is no sign that the picture is unedited. All other answers besides differs mean that nothing could be compared", "required": true, "options": ["matches", "differs", "no_thumbnail", "thumbnail_unreadable", "thumbnail_unsupported", "thumbnail_too_large", "exif_unreadable", "picture_incomplete", "too_small", "too_little_detail"]},
+    "likeness": {"type": "number", "description": "Overall likeness in brightness, from -1 to 1. Left out if the picture or preview is plain, because it then has no meaning", "required": false},
+    "largest_local_difference": {"type": "number", "description": "Largest brightness difference of one area, 0 to 255, after overall brightness and contrast were evened out", "required": false},
+    "shows_whole_picture": {"type": "boolean", "description": "The preview shows the whole picture, not a part", "required": false},
+    "compared_part": {"type": "number", "description": "Part of the picture that was compared, 0 to 1. The rest was not looked at", "required": false},
+    "mirrored": {"type": "boolean", "description": "The preview matches only as a mirror image. The result is then still differs", "required": false},
+    "turned": {"type": "boolean", "description": "The preview is turned against the picture. Left out if it does not match in any direction", "required": false},
+    "thumbnail_width": {"type": "integer", "description": "Width in pixels", "required": false},
+    "thumbnail_height": {"type": "integer", "description": "Height in pixels", "required": false}
+  },
+  "text_output": [],
+  "artifact_types": [],
+  "evidence_type": "thumbnail_mismatch",
+  "independence_group": "embedded_thumbnail",
+  "cannot_show": [
+    "That a picture is authentic or unedited, because the preview matches: most programs update it",
+    "That a picture was edited, because they differ: cropping, some programs and some cameras also cause it",
+    "Changes of colour, or a darker, lighter or black and white version: only brightness is compared, after evening it out",
+    "Small edits and small crops: in a trial, most edits below 12% of the long side and most crops up to 10% were missed",
+    "Edits outside the compared part, if compared_part is below 1",
+    "That a camera's own preview is wrong: some have black bars on all four sides or show a little less, and then differ",
+    "Other previews in the file, uncompressed previews, or why a preview is missing",
+    "Damage inside a picture that still has an end mark, which can look like an edit"
+  ],
+  "validation": {"status": "tested", "report": "compare_thumbnail-1.0.0"},
+  "permissions": {"network": "none", "files": "case_media_read_only"},
+  "limits": {"seconds": 30, "memory_mb": 2048},
+  "provenance": {"author": "DeepGuard project", "licence": "MIT", "source": "builtin"}
+}

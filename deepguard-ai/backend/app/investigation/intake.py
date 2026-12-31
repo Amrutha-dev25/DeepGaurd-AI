@@ -30,10 +30,11 @@ _CHUNK = 1024 * 1024
 PROBE = ToolSpec(
     tool_id="intake.probe", version="1.0.0", entry="app.media.probe:probe",
     evidence_type="intake_facts", independence_group="intake",
-    timeout_s=60,  # the first start on Windows can be slow
+    timeout_s=60,
 )
 
 
+NOT_CHECKED = "The file could not be checked, because the check did not start. Please try again."
 _PLACEHOLDER = Media(media_id="none", sha256="0" * 64, media_type="image/png", size_bytes=0)
 
 
@@ -84,6 +85,8 @@ def open_case(
         result = run_isolated(PROBE, path, work_dir, store.root, {
             "media_type": media_type, "max_video_seconds": settings.max_video_seconds,
             "max_image_megapixels": settings.max_image_megapixels})
+        if result.error_code in ("start_timeout", "start_failed"):
+            raise IntakeError(NOT_CHECKED)  # says nothing about the file
         if result.status is not RunStatus.SUCCEEDED or len(result.output.observations) != 1:
             raise IntakeError(UNREADABLE)  # it crashed, hung or could not be read
         facts = result.output.observations[0].values

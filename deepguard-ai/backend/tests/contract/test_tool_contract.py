@@ -10,6 +10,7 @@ import pytest
 
 from app.tools import gate
 from app.tools.contract import RunStatus
+from app.tools.manifest import parse_manifest
 from app.tools.registry import LOCK_FILE, TOOLS_DIR, ToolRegistry, read_lock
 from app.tools.runner import run_isolated
 from tests.contract.workspace import BACKEND, SAMPLES, Workspace
@@ -75,10 +76,35 @@ def test_a_damaged_file_does_no_harm(approved, tmp_path):
         assert result.error_code in ("tool_error", "crashed", "timeout")
 
 
+BUILT_IN = sorted(TOOLS_DIR.glob("*/manifest.json"))
+
+
+@pytest.mark.parametrize("path", BUILT_IN, ids=lambda p: p.parent.name)
+def test_a_tested_tool_has_a_report_about_exactly_this_code(path):
+    """Fails when a tool was changed after it was measured. Measure again, do not edit the report."""
+    from tests.unit.test_tool_measurement import measure
+
+    manifest = parse_manifest(path.read_bytes())
+    assert manifest.validation.status == "tested"
+    report = (BACKEND.parent / "docs" / "tool_reports" / f"{manifest.validation.report}.md").read_text(encoding="utf-8")
+    assert measure.code_hash(manifest.id) in report
+    for wanted in ("## Limits", "## Results", "tuning", "final"):
+        assert wanted in report
+
+
+@pytest.mark.parametrize("path", BUILT_IN, ids=lambda p: p.parent.name)
+def test_no_tool_gives_a_verdict_or_a_probability(path):
+    manifest = parse_manifest(path.read_bytes())
+    options = {o for field in manifest.output.values() for o in field.options}
+    words = {w for name in {*manifest.output, *options} for w in name.split("_")}
+    assert not words & {"real", "fake", "authentic", "edited", "manipulated", "verdict", "score", "probability", "confidence"}
+
+
 def test_the_sample_tool_is_not_approved_anywhere():
     assert "measure_size" not in LOCK_FILE.read_text(encoding="utf-8")
     assert not (TOOLS_DIR / "measure_size").exists()
-    assert ToolRegistry(BACKEND / SAMPLES).unavailable == {"measure_size": "not_approved"}
+    samples = ToolRegistry(BACKEND / SAMPLES)  # with the real lock file, which may hold approved tools
+    assert samples.unavailable["measure_size"] == "not_approved" and not samples.available()
 
 
 def test_every_approved_tool_has_unchanged_files():

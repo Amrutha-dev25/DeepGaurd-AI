@@ -1,0 +1,42 @@
+{
+  "id": "scan_timeline",
+  "version": "1.0.0",
+  "category": "video_continuity",
+  "media_types": ["video/mp4"],
+  "summary": "Look for jumps, frozen pictures and repeated moments in a time window",
+  "arguments": {
+    "detail": {"type": "choice", "description": "coarse for the whole video, fine for at most 60 seconds", "required": true, "options": ["coarse", "fine"]},
+    "start_s": {"type": "number", "description": "Start of the window in seconds", "required": false, "minimum": 0, "maximum": 300},
+    "end_s": {"type": "number", "description": "End of the window in seconds", "required": false, "minimum": 0.1, "maximum": 300}
+  },
+  "output": {
+    "kind": {"type": "choice", "description": "Summary of the scan, or one finding", "required": true, "options": ["summary", "jump", "freeze", "repeat"]},
+    "start_s": {"type": "number", "description": "Start in seconds", "required": true},
+    "end_s": {"type": "number", "description": "End in seconds", "required": true},
+    "result": {"type": "choice", "description": "Outcome of the scan. Too short is also given if the window lies after the part that the tool can examine", "required": false, "options": ["found", "nothing_found", "too_short"]},
+    "complete": {"type": "boolean", "description": "Reading reached the end of the window or of what could be decoded. Not reliable for damaged videos", "required": false},
+    "finding_count": {"type": "integer", "description": "Number of findings", "required": false},
+    "frames_examined": {"type": "integer", "description": "Number of frames examined", "required": false},
+    "frame_rate": {"type": "number", "description": "Frames per second", "required": false},
+    "areas": {"type": "integer", "description": "How many of 144 areas jumped", "required": false},
+    "first_shown_s": {"type": "number", "description": "When the repeated moment was first shown", "required": false}
+  },
+  "text_output": [],
+  "artifact_types": [],
+  "evidence_type": "temporal_discontinuity",
+  "independence_group": "video_frames",
+  "cannot_show": [
+    "NOT FIT FOR USE: it missed two of its three targets. Quiet scenes are often called freezes, and version 2 is needed",
+    "Why something happened: normal cuts, pauses, damage and lost frames look the same",
+    "That a video is one take: short cuts, and freezes and cuts in quiet scenes, are missed",
+    "That all frames were read: complete is also true if the video is damaged and most of it is lost",
+    "Exact times in videos with uneven frame timing: they can be seconds off, and gaps are not noticed",
+    "What comes after the first 32 seconds of a 4K video, or 64 seconds at 1080p with 60 frames per second",
+    "Repeats more than 10 seconds apart. The stated end of a repeat can lie after the examined part",
+    "Changes inside a frame, and how good the fine search is: it was never measured"
+  ],
+  "validation": {"status": "tested", "report": "scan_timeline-1.0.0"},
+  "permissions": {"network": "none", "files": "case_media_read_only"},
+  "limits": {"seconds": 120, "memory_mb": 2048},
+  "provenance": {"author": "DeepGuard project", "licence": "MIT", "source": "builtin"}
+}

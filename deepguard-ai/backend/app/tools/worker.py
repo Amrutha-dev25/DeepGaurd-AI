@@ -148,11 +148,12 @@ def install_guard(media: str, work_dir: str, code_root: str, libraries: list[str
     sys.addaudithook(guard)
 
 
-def end_later(seconds: float) -> None:
+def end_later(seconds: float) -> threading.Timer:
     """End this process by itself if the backend is gone and nobody else stops it."""
     timer = threading.Timer(seconds, os._exit, (4,))
     timer.daemon = True
     timer.start()
+    return timer
 
 
 def limit_resources(memory_mb: int, file_bytes: int, parent: int) -> None:
@@ -179,7 +180,7 @@ def main() -> None:
     code_files = request["code_files"]
     sys.path[:] = [*([] if code_files else [request["code_root"]]), *request["libraries"]]
     limit_resources(request["memory_mb"], request["file_bytes"], request["parent"])
-    end_later(request["timeout_s"] + 10)
+    waiting = end_later(request["start_s"] + 10)
     install_guard(request["media"], str(work_dir), request["code_root"],
                   [*request["libraries"], *request["prefixes"]], request["storage_root"], code_files)
     locked = LockedImports(Path(request["code_root"]), code_files) if code_files else None
@@ -191,6 +192,9 @@ def main() -> None:
 
         module, _, function = request["entry"].partition(":")
         tool = getattr(importlib.import_module(module), function)
+        waiting.cancel()
+        end_later(request["timeout_s"] + 10)
+        (work_dir / ".deepguard-started").touch()  # the runner now counts the time of the tool
         output = tool(ToolContext(Path(request["media"]), work_dir, request["arguments"]))
         if isinstance(output, ToolOutput):
             output = output.model_dump(mode="json")

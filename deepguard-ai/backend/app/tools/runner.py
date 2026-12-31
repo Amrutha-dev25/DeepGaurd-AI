@@ -16,6 +16,7 @@ import stat
 import subprocess
 import sys
 import time
+from contextlib import suppress
 from pathlib import Path
 from typing import ClassVar
 
@@ -36,6 +37,8 @@ _WORKER = Path(__file__).with_name("worker.py")
 _POLL_SECONDS = 0.05
 _MAX_WORK_FILES = 1000
 _END_SECONDS = 10  # normally a few milliseconds
+_START_SECONDS = 120  # to start Python and load libraries: normally below 5. The file is not opened yet
+_STARTED = ".deepguard-started"  # the worker creates this file in the work folder just before it calls the tool
 
 
 class _LinuxGroup:
@@ -168,7 +171,7 @@ def run_isolated(
         "code_root": str(spec.code.root if spec.code else _CODE_ROOT),
         "code_files": spec.code.files if spec.code else None, "libraries": _libraries(), "prefixes": [sys.prefix, sys.base_prefix],
         "memory_mb": spec.memory_mb, "file_bytes": spec.max_work_bytes,
-        "timeout_s": spec.timeout_s, "parent": os.getpid(),
+        "timeout_s": spec.timeout_s, "start_s": _START_SECONDS, "parent": os.getpid(),
     }), encoding="utf-8")
 
     # The base interpreter: on Windows, python.exe in a venv only starts a second process.
@@ -185,9 +188,13 @@ def run_isolated(
             process.stdin.close()
         except OSError:
             pass  # it has ended already: reported below as crashed
-        deadline = started + spec.timeout_s
+        deadline, running = started + _START_SECONDS, False
         while process.poll() is None:
+            if not running and (work_dir / _STARTED).exists():  # from here on, the tool's own limit counts
+                deadline, running = time.monotonic() + spec.timeout_s, True
             if time.monotonic() > deadline:
+                if not running:
+                    return ended(RunStatus.TIMED_OUT, "start_timeout", "The tool did not start in time.")
                 return ended(RunStatus.TIMED_OUT, "timeout", f"The tool ran longer than {spec.timeout_s:g} seconds.")
             if _folder_too_large(work_dir, spec):
                 return ended(RunStatus.FAILED, "output_too_large", "The tool wrote more data than it may.")
@@ -209,6 +216,8 @@ def run_isolated(
                 logger.error("Tool %s: its process could not be ended", spec.tool_id)
             if process.stdin:
                 process.stdin.close()
+            with suppress(OSError):  # only a signal, not a file of the tool
+                (work_dir / _STARTED).unlink()
 
     if _folder_too_large(work_dir, spec):
         return ended(RunStatus.FAILED, "output_too_large", "The tool wrote more data than it may.")
