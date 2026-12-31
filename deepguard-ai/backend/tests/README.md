@@ -12,9 +12,13 @@ tests/
 │   ├── test_investigation_trace.py   Trace format, integrity, replay
 │   ├── investigation_cases.py        A scripted case for both (no model or tool runs)
 │   ├── runner_tools.py               Small tools that misbehave on purpose, for the runner tests
+│   ├── test_file_parts.py            Reading file parts, also damaged ones
+│   ├── test_tool_measurement.py      The measuring script in evaluation/tools/
 │   ├── test_tool_registry.py         Manifests, fingerprints, registry, approval command
 │   ├── data/                         Saved trace in format version 1. Never regenerate it
 │   └── test_architecture.py          Imports, layers, cycles, routes, file locations
+├── media_samples.py                  Generated pictures, videos and file parts with known content
+├── forensic_tool_helpers.py          Runs one built-in tool and checks it against its manifest
 ├── contract/                         Every tool must pass test_tool_contract.py
 │   ├── sample_tools/                 TEST ONLY: a harmless tool. It is never approved
 │   └── workspace.py                  Disposable copy of the code, to tamper with
@@ -23,6 +27,9 @@ tests/
 │   ├── test_verdict.py               Verdict regression tests
 │   ├── test_failures_and_startup.py  Failing providers, startup, API
 │   ├── test_tool_runner.py           Isolated tool processes: limits, failures, blocked access
+│   ├── test_forensic_tools_images.py Known edits and false alarms, image tools
+│   ├── test_forensic_tools_video.py  The same for video tools
+│   ├── test_tool_health.py           All six through approval, gate and evidence; health check
 │   ├── test_tool_gate.py             Unapproved, changed or misused tools never run
 │   ├── test_investigation_cases.py   Intake, case storage, recorded and interrupted tool runs
 │   └── e2e/                          Starts a local server and uploads files
@@ -56,6 +63,10 @@ uv run python tests/live/eval/run_evaluation.py --url http://localhost:8000
 ```
 
 See [`eval_dataset/README.md`](../../eval_dataset/README.md).
+
+## Naming parametrized cases
+
+Give large or binary parameters a short name: `pytest.param(data, id="cut off")`. Without one, pytest puts the whole value into the test name, which fails on Windows. `conftest.py` stops the run if a name has more than 250 characters.
 
 ## Patching in tests
 

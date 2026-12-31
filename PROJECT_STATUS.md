@@ -13,9 +13,9 @@ Last updated: 30 December 2026. This file tracks the rebuild. The older engineer
 | Frontend architecture refactor | Done, merged |
 | Stage A0: safety fixes | Done, merged (PR #5) |
 | Stage A1: state, trace and replay | Done, merged (PR #6) |
-| Stage A2: intake, evidence storage, isolated tool runner | Done, pushed on `stage-a/a2-intake-runner`, not merged yet. No route uses it yet |
-| Stage A3: tool manifests, registry, approval, gate | Done on `stage-a/a3-tool-registry`, awaiting review. `tools.lock` is empty: no tool is approved |
-| Stage A4: forensic tools, health checks | Not started |
+| Stage A2: intake, evidence storage, isolated tool runner | Done, merged (PR #7). No route uses it yet |
+| Stage A3: tool manifests, registry, approval, gate | Done, pushed on `stage-a/a3-tool-registry` |
+| Stage A4: six forensic tools, health check, test reports | Done on `stage-a/a4-forensic-tools`, awaiting review. Each tool needs your approval in `tools.lock`. Limits: `deepguard-ai/docs/FORENSIC_TOOLS.md` |
 | Stage A5: claim policy and report | Not started |
 | Stage A6: investigation loop, limits per case, recovery, switching off failing tools | Not started. **No agent exists yet** |
 | Stage A7: API, scheduled deletion, hardened container | Not started |
@@ -26,10 +26,10 @@ Last updated: 30 December 2026. This file tracks the rebuild. The older engineer
 
 - Installs from a clean clone on Python 3.11, 3.12 and 3.13.
 - Backend and frontend start without API keys and communicate.
-- 894 offline backend tests (on Linux; 8 more run only on Windows), 15 frontend unit tests and 16 browser tests pass.
+- 1273 offline backend tests (on Linux; 8 more run only on Windows), 15 frontend unit tests and 16 browser tests pass.
 - Final verdicts are decided by code in `backend/app/core/verdict.py`, not by a language model.
 - The backend is split into packages; see `deepguard-ai/backend/app/README.md`.
-- **No local deepfake detector.** Without external services every verdict is `inconclusive`.
+- **No local deepfake detector.** The six forensic tools look for traces of edits; they cannot recognise generated media. Without external services every verdict is `inconclusive`.
 - Default models updated. None has been called with a real key.
 
 ## Known issues
@@ -47,6 +47,7 @@ Last updated: 30 December 2026. This file tracks the rebuild. The older engineer
 | S8 | The tool runner is a development-level safeguard, not a sandbox. Native code can still read other files and use the network. A hardened Linux container is required before public use (A7). See `deepguard-ai/docs/TOOL_RUNNER.md` |
 | S9 | Stored cases are not encrypted, have no access control, and are not deleted automatically yet (A7) |
 | S10 | The fingerprints detect changed tools. They do not stop someone who can edit both the code and `tools.lock`, and they do not cover installed libraries. Review every change to `tools.lock` |
+| S11 | The forensic tools miss many edits and also report untouched files. See `deepguard-ai/docs/tool_reports/`. Hand-held phone videos and current phone photos are hardly tested |
 | UI | Example counters and sample reports are invented, and labelled so; the contact form is disabled because nothing receives messages |
 | NPM | `npm audit` reports 13 vulnerabilities |
 | DOCKER | Image build not verified |
@@ -55,7 +56,7 @@ Details: `AUDIT_REPORT.md` and `TASK1_REPORT.md`.
 
 ## Next milestone
 
-Stage A4, after A3 is reviewed.
+Stage A5, after A4 is reviewed and the tools are approved.
 
 ## Commands
 

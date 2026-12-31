@@ -1,0 +1,52 @@
+{
+  "id": "read_metadata",
+  "version": "1.0.1",
+  "category": "metadata",
+  "media_types": ["image/jpeg", "image/png", "image/webp", "video/mp4"],
+  "summary": "Read what the file says about its camera, dates, software and text",
+  "arguments": {
+    "group": {"type": "choice", "description": "Which fields to read", "required": true, "options": ["camera", "dates", "software", "text", "all"]}
+  },
+  "output": {
+    "result": {"type": "choice", "description": "Whether any such field exists", "required": true, "options": ["found", "none_found", "not_fully_inspected", "unreadable"]},
+    "group": {"type": "choice", "description": "The fields that were read", "required": true, "options": ["camera", "dates", "software", "text", "all"]},
+    "exif_status": {"type": "choice", "description": "State of the EXIF data. Not inspected in videos", "required": false, "options": ["read", "not_present", "partly_read", "damaged", "not_inspected"]},
+    "xmp_status": {"type": "choice", "description": "State of the XMP data", "required": false, "options": ["read", "not_present", "partly_read", "damaged", "not_inspected"]},
+    "text_status": {"type": "choice", "description": "State of PNG text parts, JPEG comments and IPTC, or video tags", "required": false, "options": ["read", "not_present", "partly_read", "damaged", "not_inspected"]},
+    "camera_coverage": {"type": "choice", "description": "Whether every place that this tool knows for camera fields could be read", "required": false, "options": ["complete", "partial"]},
+    "software_coverage": {"type": "choice", "description": "Whether every place that this tool knows for program names could be read", "required": false, "options": ["complete", "partial"]},
+    "dates_coverage": {"type": "choice", "description": "Whether every place that this tool knows for dates could be read", "required": false, "options": ["complete", "partial"]},
+    "text_coverage": {"type": "choice", "description": "Whether every place that this tool knows for texts could be read", "required": false, "options": ["complete", "partial"]},
+    "has_camera_name": {"type": "boolean", "description": "A maker or model is named. Left out if this could not be fully checked, like all facts below", "required": false},
+    "has_maker_note": {"type": "boolean", "description": "The maker's private data block exists", "required": false},
+    "has_exposure": {"type": "boolean", "description": "Exposure settings exist", "required": false},
+    "has_location": {"type": "boolean", "description": "A position is stored. The position itself is never reported", "required": false},
+    "names_editor": {"type": "boolean", "description": "A known editing program is named", "required": false},
+    "names_generator": {"type": "boolean", "description": "A known image generator is named, its settings are stored, or the file declares generated content", "required": false},
+    "declared_source": {"type": "choice", "description": "What the XMP itself says about generated content", "required": false, "options": ["not_declared", "generated", "partly_generated"]},
+    "has_edit_history": {"type": "boolean", "description": "The file lists editing steps", "required": false},
+    "date_count": {"type": "integer", "description": "Number of readable dates", "required": false},
+    "dates_agree": {"type": "boolean", "description": "All dates are within 2 seconds", "required": false},
+    "largest_date_gap_s": {"type": "integer", "description": "Seconds between the first and last date", "required": false},
+    "modified_after_taken": {"type": "boolean", "description": "The change date is later than the date taken", "required": false},
+    "shortened_texts": {"type": "integer", "description": "Number of texts that were cut to 500 characters", "required": false}
+  },
+  "text_output": ["make", "model", "lens", "software", "creator_tool", "generation_settings", "embedded_note", "description", "artist", "copyright", "comment", "date_taken", "date_digitized", "date_modified", "date_movie", "date_track_1", "date_track_2"],
+  "artifact_types": [],
+  "evidence_type": "metadata_facts",
+  "independence_group": "embedded_metadata",
+  "cannot_show": [
+    "Whether any field is true: all of them can be edited with free programs",
+    "That a file is authentic, even if every field agrees",
+    "That a file was edited: a named editor may only have opened or converted it, and missing fields are normal",
+    "That a picture was generated: anybody can add or remove such a note",
+    "That dates conflict: time zones are not compared, so a gap of some hours can be normal",
+    "Dates and descriptions that stand only in XMP, PNG time parts or IPTC. The coverage is then partial",
+    "Apple and Android tags in videos, extended XMP, private maker data and content credentials (C2PA)",
+    "The end of an EXIF comment: only 56 characters are read, and the coverage is then partial. Damaged EXIF fields are skipped"
+  ],
+  "validation": {"status": "tested", "report": "read_metadata-1.0.1"},
+  "permissions": {"network": "none", "files": "case_media_read_only"},
+  "limits": {"seconds": 30, "memory_mb": 1024},
+  "provenance": {"author": "DeepGuard project", "licence": "MIT", "source": "builtin"}
+}

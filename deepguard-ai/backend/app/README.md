@@ -13,6 +13,7 @@ app/
 │   └── verdict.py       The only place opinions become a verdict
 ├── media/               Uploads: checks, frames, metadata, hashes
 │   ├── validation.py    Extension, size, magic bytes, zip bomb, integrity
+│   ├── file_parts.py    Reads JPEG, PNG, WebP, EXIF and MP4 parts in Python, for the new tools
 │   ├── probe.py         Checks an uploaded file for intake, in an isolated process
 │   ├── injection.py     Suspicious text check and redaction
 │   ├── frames.py        Video frames
@@ -48,14 +49,15 @@ app/
 │   ├── storage.py       CaseStore: private case folders, reopening, deleting
 │   ├── intake.py        open_case(): checks a file and binds it to a new case
 │   └── execution.py     execute_requested(): gate, run, record the outcome
-├── tools/               New system, steps A2 and A3. No forensic tools yet
+├── tools/               New system, steps A2 to A4
 │   ├── manifest.py      Strict form of a tool's manifest.json
 │   ├── fingerprint.py   Finds and hashes all project code that a tool runs
 │   ├── registry.py      Which tools are approved and unchanged
 │   ├── gate.py          Decides on each requested tool call
 │   ├── approve.py       Command for the developer. The app never imports it
-│   ├── tools.lock       Approved versions and fingerprints. Empty so far
-│   ├── builtin/         One folder per tool. Empty until step A4
+│   ├── tools.lock       Approved versions and fingerprints. Only the developer changes it
+│   ├── health.py        Runs each approved tool once on a small sample
+│   ├── builtin/         The six forensic tools: one folder each, with code and manifest
 │   ├── contract.py      What a tool is, receives and may return
 │   ├── runner.py        run_isolated(): starts, limits and stops the process
 │   ├── worker.py        Runs inside that process: guard, Linux limits, the tool itself
@@ -89,7 +91,8 @@ POST /api/analyze
 
 | Package | May import from |
 |---|---|
-| `core`, `tools` | nothing |
+| `core` | nothing |
+| `tools` | nothing. Only the built-in tools may use `media/file_parts.py` |
 | `media`, `detectors`, `llm` | `core` |
 | `forensics` | `core`, `media` |
 | `investigation` | `core`, `media`, `tools`. Its trace files (`models`, `events`, `transitions`, `trace`): nothing |
@@ -111,6 +114,6 @@ POST /api/analyze
 
 ## Things to know
 
-- **`investigator/` and `investigation/` are different.** The first is the current pipeline. The second is the new system and has no agent and no forensic tools yet.
+- **`investigator/` and `investigation/` are different.** The first is the current pipeline. The second is the new system and has no agent yet, and its tools work only after your approval.
 - **Sightengine is the only real detector.** Language models give opinions, and the measurements in `forensics/` have no validated normal range.
 - **`forensics/ela.py` and `fft.py` are not copies of the versions in `image_pipeline.py`.** The first set measures the full-size image; the second makes 384-pixel diagnostic pictures. Their numbers differ.

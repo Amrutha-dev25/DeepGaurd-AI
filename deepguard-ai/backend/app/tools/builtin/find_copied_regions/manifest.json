@@ -1,0 +1,53 @@
+{
+  "id": "find_copied_regions",
+  "version": "1.0.0",
+  "category": "local_editing",
+  "media_types": ["image/jpeg", "image/png", "image/webp"],
+  "summary": "Look for an area that appears twice in the picture",
+  "arguments": {
+    "x": {"type": "number", "description": "Left edge of the area to search, as a part of the width", "required": false, "minimum": 0, "maximum": 0.95},
+    "y": {"type": "number", "description": "Top edge of the area to search, as a part of the height", "required": false, "minimum": 0, "maximum": 0.95},
+    "width": {"type": "number", "description": "Width of the area to search. Left out: to the right edge", "required": false, "minimum": 0.05, "maximum": 1},
+    "height": {"type": "number", "description": "Height of the area to search. Left out: to the bottom edge", "required": false, "minimum": 0.05, "maximum": 1}
+  },
+  "output": {
+    "kind": {"type": "choice", "description": "Summary of the search, or one pair of areas", "required": true, "options": ["summary", "pair"]},
+    "result": {"type": "choice", "description": "Outcome of the search. Nothing found is no sign that a picture is unedited, see part_with_detail and scale_searched", "required": false, "options": ["found", "nothing_found", "too_little_detail", "too_small", "picture_incomplete"]},
+    "searched_part": {"type": "number", "description": "Part of the picture that was searched", "required": false},
+    "part_with_detail": {"type": "number", "description": "Part of the searched area with enough detail to notice a copy, 0 to 1. Copies in the rest, such as sky, are not seen", "required": false},
+    "scale_searched": {"type": "number", "description": "Below 1 if the area was shrunk to 1600 pixels. Small copies are then missed: search smaller parts with x, y, width and height", "required": false},
+    "picture_complete": {"type": "boolean", "description": "False if the file ends too early. The missing part cannot be searched", "required": false},
+    "points_compared": {"type": "integer", "description": "Number of points compared", "required": false},
+    "pair_count": {"type": "integer", "description": "Number of pairs found", "required": false},
+    "pairs_listed": {"type": "integer", "description": "Number of pairs that are listed, at most 5. More exist if pair_count is higher", "required": false},
+    "matching_points": {"type": "integer", "description": "Points that match in this pair", "required": false},
+    "likeness": {"type": "number", "description": "Average likeness of the two areas", "required": false},
+    "scale": {"type": "number", "description": "Size of the second area compared with the first", "required": false},
+    "turned_degrees": {"type": "number", "description": "How far the second area is turned", "required": false},
+    "first_x": {"type": "number", "description": "Left edge of the first area, as a part of the width", "required": false},
+    "first_y": {"type": "number", "description": "Top edge of the first area, as a part of the height", "required": false},
+    "first_width": {"type": "number", "description": "Width of the first area", "required": false},
+    "first_height": {"type": "number", "description": "Height of the first area", "required": false},
+    "second_x": {"type": "number", "description": "Left edge of the second area, as a part of the width", "required": false},
+    "second_y": {"type": "number", "description": "Top edge of the second area, as a part of the height", "required": false},
+    "second_width": {"type": "number", "description": "Width of the second area", "required": false},
+    "second_height": {"type": "number", "description": "Height of the second area", "required": false}
+  },
+  "text_output": [],
+  "artifact_types": [],
+  "evidence_type": "copied_region",
+  "independence_group": "image_pixels",
+  "cannot_show": [
+    "That a picture is unedited: it misses about 3 of 10 large copies and half of the small ones",
+    "Copies in smooth areas such as sky or skin, and mirrored copies: these are almost never found",
+    "Copies made clearly darker or lighter, or pictures that were strongly compressed or shrunk afterwards",
+    "A copy whose original lies outside the searched area",
+    "Content that comes from another picture or from an image generator",
+    "Which of the two areas is the original",
+    "That a repeat was made by editing: windows, patterns, letters and printed labels can really look the same"
+  ],
+  "validation": {"status": "tested", "report": "find_copied_regions-1.0.0"},
+  "permissions": {"network": "none", "files": "case_media_read_only"},
+  "limits": {"seconds": 90, "memory_mb": 2048},
+  "provenance": {"author": "DeepGuard project", "licence": "MIT", "source": "builtin"}
+}

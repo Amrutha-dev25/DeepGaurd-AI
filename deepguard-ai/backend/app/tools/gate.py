@@ -50,4 +50,5 @@ def check(registry: ToolRegistry, tool_id: str, arguments: dict[str, Any], media
     return Allowed(manifest=manifest, spec=ToolSpec(
         tool_id=manifest.id, version=manifest.version, entry=tool.entry, evidence_type=manifest.evidence_type,
         independence_group=manifest.independence_group, limits=manifest.cannot_show,
-        timeout_s=manifest.limits.seconds, memory_mb=manifest.limits.memory_mb, code=tool.code))
+        timeout_s=manifest.limits.seconds, memory_mb=manifest.limits.memory_mb,
+        validation_report=manifest.validation.report, code=tool.code))

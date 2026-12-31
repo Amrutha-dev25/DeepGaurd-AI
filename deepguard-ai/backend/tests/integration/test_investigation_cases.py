@@ -23,6 +23,7 @@ from app.investigation.execution import execute
 from app.investigation.intake import IntakeError, open_case
 from app.investigation.storage import CaseBusy, CaseNotFound, CaseStore, file_sha256
 from app.investigation.trace import TraceError, TraceRecorder, iter_trace, state_hash
+from app.tools import runner
 from app.tools.contract import RunStatus, ToolSpec
 from tests.integration.test_tool_runner import link_folder
 from tests.unit.investigation_cases import RULES, objective, plan
@@ -134,6 +135,32 @@ def test_unusable_files_leave_nothing_behind(store, data, message):
         open_case(store, io.BytesIO(data), "media_only", RULES)
     assert files_in(store) == [] and not store._open
     assert str(store.root) not in str(caught.value)
+
+
+def test_a_healthy_file_opens_after_a_slow_start(store, jpg, monkeypatch):
+    monkeypatch.setattr(intake, "PROBE", replace(intake.PROBE, entry="tests.unit.slow_start_tool:probe", timeout_s=2))
+    with open_case(store, io.BytesIO(jpg.read_bytes()), "media_only", RULES) as case:
+        assert case.state.input.media.facts["width"] == 200
+
+
+@pytest.mark.parametrize("data", [
+    pytest.param(None, id="healthy file"), pytest.param(JPEG_START, id="broken file"),
+])
+def test_a_check_that_did_not_start_says_nothing_about_the_file(store, jpg, monkeypatch, data):
+    """A healthy file was once called corrupted, because the computer was busy."""
+    monkeypatch.setattr(intake, "PROBE", replace(intake.PROBE, entry="tests.unit.slow_start_tool:probe"))
+    monkeypatch.setattr(runner, "_START_SECONDS", 1)
+    with pytest.raises(IntakeError, match="did not start") as caught:
+        open_case(store, io.BytesIO(data or jpg.read_bytes()), "media_only", RULES)
+    assert "corrupted" not in str(caught.value)
+    assert files_in(store) == [] and not store._open
+
+
+def test_a_check_that_hangs_is_stopped_at_its_own_limit(store, jpg, monkeypatch):
+    monkeypatch.setattr(intake, "PROBE", replace(intake.PROBE, entry="tests.unit.slow_start_tool:hangs", timeout_s=1))
+    with pytest.raises(IntakeError):
+        open_case(store, io.BytesIO(jpg.read_bytes()), "media_only", RULES)
+    assert files_in(store) == [] and not store._open
 
 
 def test_a_long_video_is_refused(store, tmp_path, monkeypatch):
@@ -357,6 +384,18 @@ def test_failures_are_recorded_and_the_case_goes_on(new_case, function, changes,
     assert case.state.evidence == () and action.artifacts == ()
     assert not (case.folder / "work").exists()
     assert run(case, spec(), n=2).status == "succeeded"
+
+
+@pytest.mark.parametrize("start_limit,function,code", [(1, "ok", "start_timeout"), (120, "hangs", "timeout")])
+def test_a_late_start_and_a_late_tool_are_told_apart(new_case, monkeypatch, start_limit, function, code):
+    """Both can be tried again. A wrong result cannot."""
+    case = new_case()
+    monkeypatch.setattr(runner, "_START_SECONDS", start_limit)
+    action = run(case, spec("ok", entry=f"tests.unit.slow_start_tool:{function}", timeout_s=1))
+    assert (action.status, action.error.code, action.error.retryable) == ("timed_out", code, True)
+    assert case.state.evidence == () and not (case.folder / "work").exists()
+    monkeypatch.undo()
+    assert run(case, spec("returns"), n=2, kind="bad utf-8").error.retryable is False
 
 
 @pytest.mark.parametrize("kind", ["claims strength", "bad utf-8", "outside file"])

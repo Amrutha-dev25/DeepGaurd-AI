@@ -1,0 +1,42 @@
+{
+  "id": "inspect_frames",
+  "version": "1.0.0",
+  "category": "video_continuity",
+  "media_types": ["video/mp4"],
+  "summary": "Measure up to four moments of the video and keep a small still of each",
+  "arguments": {
+    "times_s": {"type": "number_list", "description": "Up to four times in seconds", "required": true, "minimum": 0, "maximum": 300, "max_items": 4}
+  },
+  "output": {
+    "kind": {"type": "choice", "description": "One frame, a pair of frames, a further time that has the same nearest frame, or a time without a frame", "required": true, "options": ["frame", "pair", "same_frame", "not_reached"]},
+    "time_s": {"type": "number", "description": "Time that the file states, in seconds from the first frame. For not_reached: of the last frame that was read", "required": true},
+    "asked_s": {"type": "number", "description": "The time that was asked for. The nearest frame is used", "required": false},
+    "reason": {"type": "choice", "description": "Ended: after the end. Unreadable: the video should go on, but is damaged or incomplete. Limit reached: it goes on, but the tool stops", "required": false, "options": ["ended", "unreadable", "limit_reached"]},
+    "frame": {"type": "integer", "description": "Number of the frame, from 0. For not_reached: the last one that was read", "required": true},
+    "times_from_file": {"type": "boolean", "description": "False if the file states no usable times, so that they were calculated from the frame rate", "required": false},
+    "brightness": {"type": "number", "description": "Average brightness, 0 to 255", "required": false},
+    "contrast": {"type": "number", "description": "Spread of brightness", "required": false},
+    "sharpness": {"type": "number", "description": "Amount of fine detail. Depends on the size and compression of the video, so it cannot be compared between videos", "required": false},
+    "change_before": {"type": "number", "description": "Difference from the frame before, in brightness at 64 by 36 pixels, 0 to 255", "required": false},
+    "change_after": {"type": "number", "description": "Difference from the frame after, in brightness at 64 by 36 pixels, 0 to 255", "required": false},
+    "other_time_s": {"type": "number", "description": "Time of the other frame of the pair", "required": false},
+    "difference": {"type": "number", "description": "Difference between the two frames, in brightness at 64 by 36 pixels, 0 to 255", "required": false}
+  },
+  "text_output": [],
+  "artifact_types": ["image/png"],
+  "evidence_type": "frame_measurement",
+  "independence_group": "video_frames",
+  "cannot_show": [
+    "Whether a frame is authentic",
+    "What happens at times that were not asked for",
+    "The cause of a difference between frames",
+    "Small or local changes: a changed area of 50 by 60 pixels in a 640 by 360 frame hardly moves the numbers",
+    "Changes of colour that keep the brightness",
+    "Sharpness compared between videos of different size or compression",
+    "Damage inside a frame that could still be decoded"
+  ],
+  "validation": {"status": "tested", "report": "inspect_frames-1.0.0"},
+  "permissions": {"network": "none", "files": "case_media_read_only"},
+  "limits": {"seconds": 120, "memory_mb": 2048},
+  "provenance": {"author": "DeepGuard project", "licence": "MIT", "source": "builtin"}
+}

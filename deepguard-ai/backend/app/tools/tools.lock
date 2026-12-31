@@ -1,4 +1,47 @@
 {
   "format": 1,
-  "tools": []
+  "tools": [
+    {
+      "tool_id": "check_file_structure",
+      "version": "1.0.0",
+      "fingerprint": "2d721772ba3b49596105ca72010816c7dfc6306f141e64b830ec92d6ccfda4d0",
+      "status": "approved",
+      "approved_on": "2026-12-31"
+    },
+    {
+      "tool_id": "compare_thumbnail",
+      "version": "1.0.0",
+      "fingerprint": "1e99c915fc41c7579302600b5362fa798deba13349d0236b7b972dfb8fa7fbda",
+      "status": "approved",
+      "approved_on": "2026-12-31"
+    },
+    {
+      "tool_id": "find_copied_regions",
+      "version": "1.0.0",
+      "fingerprint": "cabec6ba30364ad31da72e0759826507cb54666e1c92010f01941f0d84bbc973",
+      "status": "approved",
+      "approved_on": "2026-12-31"
+    },
+    {
+      "tool_id": "inspect_frames",
+      "version": "1.0.0",
+      "fingerprint": "195b3ca9c52c5301e7dca4ed59589d9729c95aa40dfa6b06f9c14c83e90af880",
+      "status": "approved",
+      "approved_on": "2026-12-31"
+    },
+    {
+      "tool_id": "read_metadata",
+      "version": "1.0.0",
+      "fingerprint": "a60d49809999816b662a0a1d776769c1cc278739f05d75d1473d471d59b7072b",
+      "status": "retired",
+      "approved_on": "2026-12-31"
+    },
+    {
+      "tool_id": "read_metadata",
+      "version": "1.0.1",
+      "fingerprint": "927cfa223f0137cbbd09481a24b08ff753382f86cc52773e244b1a72bd7667f6",
+      "status": "approved",
+      "approved_on": "2026-12-31"
+    }
+  ]
 }

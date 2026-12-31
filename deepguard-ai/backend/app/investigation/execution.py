@@ -23,7 +23,7 @@ from app.tools.registry import ToolRegistry
 from app.tools.runner import run_isolated
 
 _MEDIA_CHANGED = ErrorInfo(code="media_changed", message="The stored file differs from the one that was submitted.")
-_RETRYABLE = {"timeout", "crashed", "start_failed", "interrupted"}
+_RETRYABLE = {"timeout", "start_timeout", "crashed", "start_failed", "interrupted"}
 
 
 def _evidence(case: Case, action_id: str, spec: ToolSpec, tool: ToolRef, output: ToolOutput) -> tuple[Evidence, ...]:
@@ -32,7 +32,8 @@ def _evidence(case: Case, action_id: str, spec: ToolSpec, tool: ToolRef, output:
         Evidence(
             evidence_id=f"ev-{known + n}", action_id=action_id, tool=tool, media_sha256=case.state.input.media.sha256,
             evidence_type=spec.evidence_type, independence_group=spec.independence_group,
-            strength=EvidenceStrength.WEAK,  # no tool is validated yet
+            strength=EvidenceStrength.WEAK,  # for every tool, until the claim policy of step A5
+            validation_report=spec.validation_report,
             values=item.values, untrusted_text=item.untrusted_text, limits=spec.limits)
         for n, item in enumerate(output.observations, start=1))
 

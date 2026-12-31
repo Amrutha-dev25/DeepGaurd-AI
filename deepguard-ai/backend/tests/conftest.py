@@ -27,6 +27,21 @@ if not LIVE:
         os.environ[_name] = ""
 
 
+LONGEST_TEST_NAME = 250
+
+
+def pytest_collection_modifyitems(items):
+    """Stop on every system if a test name is too long.
+
+    pytest copies the name into an environment variable, and Windows allows only 32,767
+    characters there. Large or binary parameters get into the name unless they have an ID.
+    """
+    long = sorted({item.nodeid.split("[")[0] for item in items if len(item.nodeid) > LONGEST_TEST_NAME})
+    if long:
+        raise pytest.UsageError(
+            f"Test names over {LONGEST_TEST_NAME} characters. Use pytest.param(..., id='short name') in: {', '.join(long)}")
+
+
 @pytest.fixture(autouse=True)
 def _isolated_audit_log(tmp_path, monkeypatch):
     """Keep test runs out of the real audit log."""

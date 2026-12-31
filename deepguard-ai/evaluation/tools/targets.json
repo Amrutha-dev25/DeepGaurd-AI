@@ -1,0 +1,40 @@
+{
+  "frozen_on": "2026-12-30",
+  "note": "Written before any A4 tool was measured. Do not change a value after seeing a result. A change of the rules needs a new version of this file, and old reports keep the old one.",
+  "version": 1,
+  "split": {
+    "rule": "first 8 hex digits of the file's SHA-256, as a number, modulo 100; below 30 is tuning, the rest is final",
+    "tuning_percent": 30
+  },
+  "images": {
+    "shortest_long_side": 640,
+    "saved_as_jpeg_quality": 80,
+    "copy_large": {"part_of_long_side": 0.10, "rotate_degrees": 0, "scale": 1.0},
+    "copy_small": {"part_of_long_side": 0.06, "rotate_degrees": 0, "scale": 1.0},
+    "copy_turned": {"part_of_long_side": 0.10, "rotate_degrees": 15, "scale": 1.15},
+    "least_texture": 8,
+    "least_visible_change": 8,
+    "found_means": "one reported area has its centre inside the true source, and the other inside the true copy",
+    "thumbnail_edit": {"part_of_long_side": 0.25}
+  },
+  "videos": {
+    "first_frames_used": 300,
+    "fewest_frames": 120,
+    "width": 640,
+    "freeze_frames": 15,
+    "long_cut_frames": 30,
+    "short_cut_frames": 8,
+    "repeat_frames": 30,
+    "edit_at": "one third of the frames",
+    "found_means": "a finding of the right kind within 0.5 seconds of the edit"
+  },
+  "targets": {
+    "read_metadata": {"planted_cases_correct": 1.0},
+    "check_file_structure": {"planted_cases_correct": 1.0},
+    "compare_thumbnail": {"found_replaced_area": 0.70, "false_alarms": 0.05},
+    "find_copied_regions": {"found_copy_large": 0.70, "false_alarms": 0.05},
+    "scan_timeline": {"found_freeze": 0.90, "found_long_cut": 0.60, "false_alarms": 0.10},
+    "inspect_frames": {"planted_cases_correct": 1.0}
+  },
+  "reported_without_target": ["copy_small", "copy_turned", "short_cut", "repeat"]
+}

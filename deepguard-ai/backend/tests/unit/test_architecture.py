@@ -20,7 +20,7 @@ ALLOWED = {
     "forensics": {"core", "media"},
     "detectors": {"core"},
     "llm": {"core"},
-    "tools": set(),
+    "tools": {"media"},  # only the built-in tools, for reading file parts
     "investigation": {"core", "media", "tools"},
     "reporting": {"core", "llm"},
     "investigator": {"core", "media", "forensics", "detectors", "llm", "reporting"},
@@ -92,11 +92,21 @@ def _calls(path: Path) -> set[str]:
 
 
 def test_tools_run_only_behind_the_gate():
-    """Intake may start its own fixed file check. Everything else goes through execute_requested()."""
+    """Intake may start its own fixed file check, and health.py asks the gate itself.
+    Everything else goes through execute_requested()."""
     assert {name for name, path in MODULES.items() if "run_isolated" in _calls(path)} == {
-        "app.investigation.execution", "app.investigation.intake"}
+        "app.investigation.execution", "app.investigation.intake", "app.tools.health"}
+    assert "check" in _calls(MODULES["app.tools.health"])
     users = {name for name, path in MODULES.items() if "app.investigation.execution" in _app_imports(path)}
     assert not {name for name in users if "execute" in _calls(MODULES[name])}
+
+
+def test_only_built_in_tools_use_other_packages():
+    for name, path in MODULES.items():
+        if name.startswith("app.tools") and not name.startswith("app.tools.builtin."):
+            assert {t.split(".")[1] for t in _app_imports(path)} <= {"tools"}, name
+        if name.startswith("app.tools.builtin."):
+            assert _app_imports(path) <= {"app.media.file_parts"}, name
 
 
 def test_the_app_cannot_approve_tools():
@@ -136,6 +146,18 @@ def test_files_are_still_read_and_written_in_the_same_places():
     assert Path(config._env_file) == BACKEND.parent / ".env"
     assert UPLOAD_DIR == APP / "uploads"
     assert Path(audit_service.__file__).resolve().parents[2] / "logs" == BACKEND / "logs"
+
+
+def test_long_test_names_are_refused():
+    """They work on Linux and fail on Windows, so the limit must hold everywhere."""
+    from types import SimpleNamespace
+
+    from tests.conftest import LONGEST_TEST_NAME, pytest_collection_modifyitems
+
+    start = "tests/test_x.py::test_y["
+    pytest_collection_modifyitems([SimpleNamespace(nodeid=start.ljust(LONGEST_TEST_NAME, "a"))])
+    with pytest.raises(pytest.UsageError, match=r"test_x.py::test_y$"):
+        pytest_collection_modifyitems([SimpleNamespace(nodeid=start + "\\x00" * 500)])
 
 
 def test_public_routes_are_unchanged():
