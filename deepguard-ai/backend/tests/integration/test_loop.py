@@ -98,16 +98,16 @@ def rejections(state):
 # ── The four modes ───────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("mode, statements, source", [
-    ("media_only", (), "fact"),
-    ("claim", ("Nobody edited this photo.",), "statement"),
-    ("claims", ("Shot on Canon.", "Straight from my iPhone.", "It is a JPEG."), "statement"),
-    ("question", ("Are there metadata inconsistencies?",), "statement"),
+@pytest.mark.parametrize("mode, statements, source, reason", [
+    ("media_only", (), "fact", "no_useful_step"),
+    ("claim", ("Nobody edited this photo.",), "statement", "no_useful_step"),
+    ("claims", ("Shot on Canon.", "Straight from my iPhone.", "It is a JPEG."), "statement", "no_useful_step"),
+    ("question", ("Are there metadata inconsistencies?",), "statement", "enough_evidence"),
 ])
-def test_all_modes_use_the_same_loop(store, registry, tools, mode, statements, source):
+def test_all_modes_use_the_same_loop(store, registry, tools, mode, statements, source, reason):
     result = run(store, registry, mode=mode, statements=statements)
     state = result.state
-    assert state.phase == "completed" and state.stop.reason == "enough_evidence" and tools.runs
+    assert state.phase == "completed" and state.stop.reason == reason and tools.runs
     assert {o.source.type for o in state.objectives} == {source}
     for objective in state.objectives:
         if source == "statement":
@@ -123,7 +123,8 @@ def test_conflicting_claims_are_linked_before_any_tool_runs(store, registry, too
     assert phone.conflicts_with == (canon.objective_id,)
     kinds = [e.payload.type for e in events(result)]
     assert max(i for i, k in enumerate(kinds) if k == "objective_added") < kinds.index("tool_requested")
-    assert f"Cannot be true together with: {canon.objective_id}" in to_markdown(build_report(result.trace))
+    assert phone.conflict_reasons == ("different_devices",)
+    assert f"Cannot be true together with {canon.objective_id}: they name different devices" in to_markdown(build_report(result.trace))
 
 
 def test_without_a_claim_the_objectives_follow_the_file(store, registry, tools, tmp_path):
@@ -231,6 +232,176 @@ def test_a_missing_tool_is_reported_and_not_replaced(store, registry, tools, tmp
     assert "There is no approved tool for this." in to_markdown(build_report(result.trace))
 
 
+# ── Why it stopped ───────────────────────────────────────────────────
+
+
+def stopped(result):
+    return result.state.stop.reason.value, result.state.stop.explanation
+
+
+def test_enough_evidence_means_that_everything_was_concluded(store, registry, tools):
+    for statement, kind in (("It is a JPEG.", "supported"), ("It is a PNG.", "contradicted")):
+        result = run(store, registry, mode="claim", statements=(statement,))
+        assert stopped(result)[0] == "enough_evidence"
+        assert [v.final_status for v in result.state.validations][-1] == kind
+
+
+@pytest.mark.parametrize("statement, results, says", [
+    ("Where was it taken?", {}, "The file cannot show: obj-1."),
+    ("Was it shot on my iPhone?", {}, "The file cannot show: obj-1."),
+    ("It was made by an AI.", {}, "Examined without a conclusion: obj-1."),
+    ("Was an area copied?", {"find_copied_regions": "tool_error"}, "A needed tool gave no result for: obj-1."),
+    ("Was an area copied?", {"find_copied_regions": {"kind": "summary", "result": "too_small"}},
+     "The checks could not be completed for: obj-1."),
+    ("It is 1920x1080.", {}, "No usable tool can examine: obj-1."),
+], ids=["outside", "device", "weak_only", "tool_failed", "not_completed", "nothing_measures_it"])
+def test_an_open_objective_is_never_called_enough_evidence(store, registry, monkeypatch, statement, results, says):
+    FakeTools(monkeypatch, **results)
+    result = run(store, registry, mode="question", statements=(statement,))
+    reason, explanation = stopped(result)
+    assert reason == "no_useful_step" and says in explanation
+
+
+def test_one_open_objective_is_enough_to_say_so(store, registry, tools):
+    result = run(store, registry, mode="claims", statements=("It is a JPEG.", "It stands in my garden."))
+    assert stopped(result) == ("no_useful_step", "The file cannot show: obj-2.")
+    assert [o.status for o in result.state.report.outcomes] == ["supported", "unresolved"]
+
+
+def test_an_unavailable_tool_and_an_unsuitable_file_are_named(store, space, tools, tmp_path):
+    save_video(tmp_path / "v.mp4", moving_frames(50))
+    video = run(store, space.registry(), data=(tmp_path / "v.mp4").read_bytes(), mode="claim", statements=("One take.",))
+    assert stopped(video) == ("no_useful_step", "No usable tool can examine: obj-1.")
+    registry = space.registry()
+    registry.switch_off("find_copied_regions", "unhealthy")
+    missing = run(store, registry, mode="question", statements=("Was an area copied?",))
+    assert stopped(missing) == ("no_useful_step", "No usable tool can examine: obj-1.") and not tools.runs
+
+
+@pytest.mark.parametrize("last", [
+    {}, {"findings": [{"objective_id": "obj-1", "status": "supported", "evidence_ids": ["ev-1"], "explanation": "Sure."}]},
+], ids=["no_finding", "overclaimed"])
+def test_no_planner_can_stop_with_enough_evidence_while_something_is_open(store, registry, tools, last):
+    planner = Scripted(asks("resaving", tool="compare_thumbnail"), last | finish("enough_evidence"), finish())
+    state = run(store, registry, investigator=planner).state
+    assert rejections(state) == ["not_enough_evidence"] and "obj-1" in planner.briefings[2].problem
+    assert state.stop.reason == "no_useful_step" and state.controller == SIMULATED
+
+
+def test_the_stop_reason_does_not_change_the_result(store, registry, tools):
+    """The same case, stopped with either reason by the trace rules alone: the validator decides the same."""
+    from app.investigation.validator import approved_tools, assess
+
+    state = run(store, registry).state
+    tools_now = approved_tools(registry, FIVE_TOOLS)
+    results = {reason: assess(state.model_copy(update={"stop": m.Stop(reason=reason, explanation="x")}), tools_now)[1].overall
+               for reason in ("enough_evidence", "no_useful_step", "limit_reached")}
+    assert results["enough_evidence"] == results["no_useful_step"] == state.report.overall == "no_alteration_evidence"
+    assert results["limit_reached"] == "inconclusive"
+
+
+# ── Claims about the device ──────────────────────────────────────────
+
+CAMERA = DATES_AGREE | {"camera_coverage": "complete"}
+
+
+def device_case(store, registry, statement="Shot on my iPhone.", **options):
+    result = run(store, registry, mode=options.pop("mode", "claim"), statements=(statement,), **options)
+    report = build_report(result.trace)
+    [objective] = [o for o in report.objectives if o.kind == "outside_context"]
+    return result, report, objective
+
+
+@pytest.mark.parametrize("values, text, found, says", [
+    (CAMERA | {"has_camera_name": True}, {"make": "Apple", "model": "iPhone 13"}, "present", "names a camera"),
+    (CAMERA | {"has_camera_name": True}, {"make": "Canon"}, "present", "names a camera"),
+    (CAMERA | {"has_camera_name": False}, {}, "absent", "names no camera"),
+    (CAMERA | {"camera_coverage": "partial"}, {}, "insufficient", "could not be read completely"),
+], ids=["present", "another_device", "absent", "insufficient"])
+def test_a_device_claim_is_looked_up_and_stays_unresolved(store, registry, monkeypatch, values, text, found, says):
+    tools = FakeTools(monkeypatch, read_metadata=values)
+    tools.text = {"read_metadata": text}
+    result, report, objective = device_case(store, registry)
+    assert tools.order == ["read_metadata"]
+    assert (objective.status, objective.reason, objective.label) == ("unresolved", "outside_context", "needs_outside_context")
+    assert not objective.supporting and not objective.contradicting and objective.confidence is None
+    [embedded] = objective.embedded
+    assert (embedded.found, embedded.quoted, embedded.evidence_ids) == (found, text, ("ev-1",)) and says in embedded.text
+    assert set(report.evidence[0].proposed_relations.values()) == {"uncertain"}, "never proposed as support"
+    assert result.state.findings[-1].evidence_ids == ("ev-1",), "the finding cites what was looked up"
+    written = to_markdown(report)
+    assert f"{embedded.text} [ev-1]" in written
+    for name, value in text.items():
+        assert f"  - {name}: `{value}` (unverified)" in written
+    assert report.overall == "inconclusive" and result.state.stop.reason == "no_useful_step"
+
+
+def test_without_a_usable_metadata_tool_the_claim_is_just_open(store, registry, monkeypatch):
+    FakeTools(monkeypatch, read_metadata="tool_error")
+    _, _, objective = device_case(store, registry)
+    assert objective.status == "unresolved" and objective.embedded == ()
+
+
+def test_a_matching_name_changes_nothing_compared_with_another_one(store, registry, monkeypatch):
+    """Otherwise anybody could support a claim by writing a name into the file."""
+    seen = []
+    for make in ("Apple", "Canon", HOSTILE):
+        tools = FakeTools(monkeypatch, read_metadata=CAMERA | {"has_camera_name": True})
+        tools.text = {"read_metadata": {"make": make}}
+        result, report, objective = device_case(store, registry)
+        seen.append((tools.order, result.state.report, objective.status, result.state.stop, result.state.findings))
+        for line in to_markdown(report).splitlines():
+            assert make not in line or "(unverified)" in line or "Not verified" in line or "Cannot show:" in line
+    assert seen[0] == seen[1] == seen[2]
+
+
+def test_the_report_never_says_that_the_device_is_confirmed(store, registry, tools):
+    tools.results["read_metadata"] = (CAMERA | {"has_camera_name": True},)
+    tools.text = {"read_metadata": {"make": "Apple", "model": "iPhone 13"}}
+    _, report, objective = device_case(store, registry)
+    assert "does not show which device took it" in objective.embedded[0].text
+    text = to_markdown(report).lower()
+    for word in ("confirmed", "was taken with", "proves", "matches the claim", "genuine"):
+        assert word not in text
+
+
+@pytest.mark.parametrize("mode, statement", [
+    ("question", "Which camera took this?"), ("question", "Was it shot on an iPhone?"), ("claim", "Straight from my phone."),
+])
+def test_other_ways_to_ask_about_the_device(store, registry, tools, mode, statement):
+    _, _, objective = device_case(store, registry, statement, mode=mode)
+    assert "read_metadata" in tools.order and objective.status == "unresolved"
+
+
+def test_a_claim_about_a_place_is_not_looked_up(store, registry, tools):
+    _, _, objective = device_case(store, registry, "It was taken in Paris.")
+    assert not tools.runs and objective.embedded == ()
+
+
+def test_refused_evidence_is_not_quoted(store, space, tools):
+    """The approval was withdrawn after the run, so the record is no longer accepted."""
+    tools.results["read_metadata"] = (CAMERA | {"has_camera_name": True},)
+    tools.text = {"read_metadata": {"make": "Apple"}}
+    registry, kept = space.registry(), space.lock.read_text()
+    planner = Scripted(as_model, as_model, lambda b: (space.lock.write_text(kept.replace('"approved"', '"disabled"')), as_model(b))[1])
+    try:
+        _, report, objective = device_case(store, registry, investigator=planner)
+    finally:
+        space.lock.write_text(kept)
+    assert report.evidence[0].validation == "refused" and objective.embedded == ()
+    assert "`Apple`" not in to_markdown(report)
+
+
+def test_a_real_file_with_and_without_a_camera_name(store, registry):
+    from tests.media_samples import MAKE, MODEL
+
+    for main, found, quoted in (({MAKE: "Apple", MODEL: "iPhone 13"}, "present", {"make": "Apple", "model": "iPhone 13"}),
+                                ({}, "absent", {})):
+        _, _, objective = device_case(store, registry, data=photo(main=main))
+        assert (objective.embedded[0].found, objective.embedded[0].quoted) == (found, quoted)
+        assert objective.status == "unresolved"
+
+
 # ── Hostile and broken planners ──────────────────────────────────────
 
 BAD = {
@@ -306,9 +477,9 @@ def test_two_bad_replies_in_a_row_end_the_control(store, registry, tools, name):
 
 
 def test_the_text_of_a_bad_reply_is_not_kept(store, registry, tools):
-    secret = "my private reasoning 0815"
+    secret = "my private reasoning"  # letters that no hash can contain
     result = run(store, registry, investigator=Scripted(finish() | {secret: secret}))
-    assert b"0815" not in result.trace.read_bytes()
+    assert secret.encode() not in result.trace.read_bytes()
     assert all(c.output_sha256 for c in result.state.planner_calls if c.outcome == "rejected")
 
 
@@ -601,7 +772,7 @@ def test_an_overclaiming_planner_is_corrected(store, registry, monkeypatch, stat
     FakeTools(monkeypatch, compare_thumbnail=PREVIEW_DIFFERS)
     last = {"assessments": [{"evidence_id": "ev-1", "objective_id": "obj-1", "relation": "supports", "note": "x"}],
             "findings": [{"objective_id": "obj-1", "status": status, "evidence_ids": ["ev-1"],
-                          "explanation": "The photo is AUTHENTIC."}]} | finish("enough_evidence")
+                          "explanation": "The photo is AUTHENTIC."}]} | finish()
     result = run(store, registry, investigator=Scripted(asks("resaving", tool="compare_thumbnail"), last))
     [validation] = result.state.validations
     assert validation.final_status == "unresolved" and validation.reasons[0].startswith(f"Lowered from '{status}'")

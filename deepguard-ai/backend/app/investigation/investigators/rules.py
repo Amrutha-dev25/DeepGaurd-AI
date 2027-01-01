@@ -11,6 +11,8 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 
+from app.investigation.embedded import STATEMENTS, Lookup, camera
+from app.investigation.investigators import claims
 from app.investigation.investigators.base import (
     Briefing,
     Decision,
@@ -67,11 +69,11 @@ _WORDS: tuple[tuple[str, tuple[Kind, ...]], ...] = (
     (r"structure|hidden|appended|corrupt\w*|extra data", (Kind.FILE_STRUCTURE,)),
     # Who, where, which device: a file can name these, but anybody can write them into it.
     (r"(taken|shot|filmed|recorded|made|captured) (by|in|at|on|with|from|during)|my (phone|camera)|who|where|"
-     r"photographer|iphone|canon|nikon|sony|samsung|pixel|gopro|fujifilm|huawei|xiaomi|oneplus", (Kind.OUTSIDE_CONTEXT,)),
+     r"photographer|(which|what|whose) (phone|camera|device)|iphone|ipad|canon|nikon|sony|samsung|google pixel|pixel \d+|"
+     r"gopro|fujifilm|huawei|xiaomi|oneplus|leica|panasonic|olympus|motorola", (Kind.OUTSIDE_CONTEXT,)),
 )
 _PATTERNS = tuple((re.compile(rf"\b(?:{words})\b", re.IGNORECASE), kinds) for words, kinds in _WORDS)
 _PROGRAM = re.compile(r"\b(?:edit(?:ing|or)? (?:program|software|app)s?|which (?:program|software|app))\b", re.IGNORECASE)
-_DEVICES = re.compile(r"\b(iphone|canon|nikon|sony|samsung|pixel|gopro|fujifilm|huawei|xiaomi|oneplus)\b", re.IGNORECASE)
 _PART = re.compile(r"[^.;!?\n]+(?:\.\d+[^.;!?\n]*)*")  # a sentence. "29.97" does not end one
 _NUMBER = re.compile(r"(?:(at least|at most) )?(\d{1,3}(?:,\d{3})+|\d+) frames\b(?! per)", re.IGNORECASE)
 _FORMAT = re.compile(r"\b(jpeg|png|webp|mp4)\b", re.IGNORECASE)
@@ -100,7 +102,8 @@ class _Wish:
     source: FromStatement | FromFact | FromEvidence
     question: str = ""
     check: PropertyCheck | None = None
-    device: str = ""
+    quotes: str | None = None
+    says: tuple[claims.Claim, ...] = ()
 
 
 def _property_checks(part: str) -> Iterator[PropertyCheck | None]:
@@ -121,9 +124,12 @@ def _from_words(briefing: Briefing) -> Iterator[_Wish]:
     """Split what the user said into parts that can be checked. Each objective quotes its part."""
     for index, statement in enumerate(briefing.statements):
         broad = False
-        for part in (p.strip() for p in _PART.findall(statement)):
+        for found in _PART.finditer(statement):
+            part = found[0].strip()
             if not part:
                 continue
+            asked = briefing.mode is InputMode.QUESTION or statement[found.end():found.end() + 1] == "?"
+            says = () if asked else claims.read(part)
             source = FromStatement(index=index, quote=part)
             checks = list(_property_checks(part))
             # Asking for an editing program is narrower than asking for any edit.
@@ -132,18 +138,19 @@ def _from_words(briefing: Briefing) -> Iterator[_Wish]:
             kinds |= dict.fromkeys(k for pattern, several in _PATTERNS if pattern.search(rest) for k in several)
             fitting = [k for k in kinds if k in briefing.kinds]
             for check in checks:
-                yield _Wish(Kind.MEASURABLE_PROPERTY, source, check=check)
-            device = _DEVICES.search(part)
+                yield _Wish(Kind.MEASURABLE_PROPERTY, source, check=check, says=says)
+            about_camera = claims.about_a_device(part)
             for kind in fitting:
-                yield _Wish(kind, source, device=device[1].lower() if device and kind is Kind.OUTSIDE_CONTEXT else "")
+                yield _Wish(kind, source, says=says,
+                            quotes="camera" if about_camera and kind is Kind.OUTSIDE_CONTEXT else None)
             if kinds and not fitting:
-                yield _Wish(Kind.OTHER, source)  # for example "uncut" about a photo
+                yield _Wish(Kind.OTHER, source, says=says)  # for example "uncut" about a photo
             elif not kinds and not checks:
                 if briefing.mode is InputMode.QUESTION and not broad:
                     broad = True  # an open question, such as "Anything odd here?"
                     yield from (_Wish(k, source) for k in _ANY_EDIT if k in briefing.kinds)
                 elif len(part.split()) > 2:
-                    yield _Wish(Kind.OUTSIDE_CONTEXT, source)
+                    yield _Wish(Kind.OUTSIDE_CONTEXT, source, says=says)
 
 
 # ── Objectives from the file ─────────────────────────────────────────
@@ -210,7 +217,10 @@ def _shown(objective: Objective, briefing: Briefing) -> list[_Shown]:
     found = []
     for item in briefing.evidence:
         rule = POLICY.rule(item.tool_id, item.version)
-        if objective.kind is Kind.MEASURABLE_PROPERTY:
+        if objective.quotes == "camera":  # looked up and quoted. It can never settle the question
+            strength, state = item.strength, camera(item.values)
+            reading = Reading(Relation.UNCERTAIN, STATEMENTS[state], state is not Lookup.INSUFFICIENT) if state else None
+        elif objective.kind is Kind.MEASURABLE_PROPERTY:
             reading = compare(objective.check, item.values, rule) if objective.check else None
             decided = reading and reading.relation is not Relation.UNCERTAIN
             strength = EvidenceStrength.MEASURED if decided else item.strength
@@ -246,6 +256,8 @@ class _Step:
 
 def _can_answer(tool: ToolLine, objective: Objective) -> bool:
     rule = POLICY.rule(tool.tool_id, tool.version)
+    if objective.quotes:
+        return tool.category == "metadata"
     if objective.kind is Kind.MEASURABLE_PROPERTY:
         return objective.check is not None and objective.check.value_name in rule.measured
     return objective.kind in rule.readings
@@ -319,7 +331,7 @@ def _closer_looks(briefing: Briefing, objectives, shown: dict, settled: set[str]
 
 
 class RulesInvestigator:
-    actor = Actor(kind="rules", name="rules-investigator", version="1.0.0")
+    actor = Actor(kind="rules", name="rules-investigator", version="1.1.0")
 
     def decide(self, briefing: Briefing) -> str:
         return _decide(briefing).model_dump_json()
@@ -343,18 +355,40 @@ def _new_objectives(briefing: Briefing) -> tuple[Objective, ...]:
                     asked.add(kind)
                     wishes.append(_Wish(kind, FromEvidence(evidence_id=sign.evidence.evidence_id),
                                         f"{sign.evidence.evidence_id} shows a sign of a change. {_QUESTIONS[kind]}"))
-    first, seen, devices, result = int(briefing.next_objective[4:]), set(), [], []
+    first, seen, parts, result = int(briefing.next_objective[4:]), set(), {}, []
     for wish in wishes[:20 - len(briefing.objectives)]:
         if (wish.kind, wish.source, wish.check) in seen:
             continue
         seen.add((wish.kind, wish.source, wish.check))
         name = f"obj-{first + len(result)}"
-        rivals = tuple(other for other, device in devices if wish.device and device != wish.device)
-        if wish.device:
-            devices.append((name, wish.device))
-        result.append(Objective(objective_id=name, kind=wish.kind, source=wish.source, check=wish.check,
-                                question=wish.question or _QUESTIONS[wish.kind], conflicts_with=rivals))
-    return tuple(result)
+        result.append(Objective(
+            objective_id=name, kind=wish.kind, source=wish.source, check=wish.check, quotes=wish.quotes,
+            question=wish.question or _QUESTIONS[wish.kind]))
+        parts.setdefault(wish.source, (wish.says, []))[1].append(len(result) - 1)
+    return _linked(result, list(parts.values()))
+
+
+# Which objective of a claim stands for it, if the claim has several.
+_STANDS_FOR = {"edited": Kind.EDITING_SOFTWARE, "generated": Kind.PROVENANCE_MARK, "one_take": Kind.VIDEO_CONTINUITY,
+               "date": Kind.METADATA_CONSISTENCY, "device": Kind.OUTSIDE_CONTEXT}
+
+
+def _linked(objectives: list[Objective], parts: list[tuple[tuple[claims.Claim, ...], list[int]]]) -> tuple[Objective, ...]:
+    """Link claims that cannot both be true, before any tool runs. Both stay, in the user's words."""
+    def stands_for(places: list[int], topic: str) -> int:
+        kind = _STANDS_FOR.get(topic, Kind.MEASURABLE_PROPERTY)
+        return next((p for p in places if objectives[p].kind is kind), places[0])
+
+    links: dict[int, dict[str, object]] = {}
+    for number, (says, places) in enumerate(parts):
+        for earlier, others in parts[:number]:
+            if found := claims.conflict(earlier, says):
+                topic, reason = found
+                target = objectives[stands_for(others, topic)].objective_id
+                links.setdefault(stands_for(places, topic), {}).setdefault(target, reason)
+    return tuple(
+        o.model_copy(update={"conflicts_with": tuple(links[n]), "conflict_reasons": tuple(links[n].values())})
+        if n in links else o for n, o in enumerate(objectives))
 
 
 def _decide(briefing: Briefing) -> Decision:
@@ -368,7 +402,7 @@ def _decide(briefing: Briefing) -> Decision:
     findings = _findings(briefing, objectives, shown, steps, done)
     if done:
         return Decision(objectives=new, assessments=assessments, findings=findings,
-                        next=_finish(objectives, shown, steps))
+                        next=_finish(briefing, objectives, shown, steps))
 
     plan, place = _plan(briefing, steps, bool(new))
     step, steps_of_plan = steps[0], (plan or briefing.plan).steps
@@ -461,12 +495,27 @@ def _plan(briefing: Briefing, steps: list[_Step], new_objectives: bool) -> tuple
         reason=why, triggered_by=last.action_id if revised else None), 0
 
 
-def _finish(objectives, shown: dict[str, list[_Shown]], steps: list[_Step]) -> Finish:
+def _finish(briefing: Briefing, objectives, shown: dict[str, list[_Shown]], steps: list[_Step]) -> Finish:
+    """Enough evidence means that every objective was concluded. Otherwise say what is missing for the rest."""
     if steps:
         return Finish(reason="limit_reached", explanation=f"{len(steps)} useful steps were left when a limit was reached.")
-    beyond = (Kind.OUTSIDE_CONTEXT, Kind.OTHER)
-    open_ones = [o.objective_id for o in objectives
-                 if o.kind not in beyond and not any(s.reading.completed for s in shown[o.objective_id])]
-    if open_ones:
-        return Finish(reason="no_useful_step", explanation=f"No usable tool can settle {', '.join(open_ones)}.")
-    return Finish(reason="enough_evidence", explanation="Every objective was examined with all tools that fit it.")
+    left = [o for o in objectives if _status(o, shown[o.objective_id]) is ClaimStatus.UNRESOLVED]
+    if not left and not briefing.problem:
+        return Finish(reason="enough_evidence", explanation="Every objective was concluded from evidence.")
+    tried = {i for a in briefing.actions if a.status is not ActionStatus.SUCCEEDED for i in a.objective_ids}
+    why: dict[str, list[str]] = {}
+    for objective in left:
+        found = shown[objective.objective_id]
+        if objective.kind in (Kind.OUTSIDE_CONTEXT, Kind.OTHER):
+            reason = "The file cannot show"
+        elif any(s.reading.completed for s in found):
+            reason = "Examined without a conclusion"
+        elif found:
+            reason = "The checks could not be completed for"
+        elif objective.objective_id in tried:
+            reason = "A needed tool gave no result for"
+        else:
+            reason = "No usable tool can examine"
+        why.setdefault(reason, []).append(objective.objective_id)
+    text = " ".join(f"{reason}: {', '.join(names)}." for reason, names in why.items())
+    return Finish(reason="no_useful_step", explanation=(text or "No further step would help.")[:400])

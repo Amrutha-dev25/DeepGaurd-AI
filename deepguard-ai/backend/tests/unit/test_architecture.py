@@ -115,7 +115,8 @@ def test_the_loop_and_the_investigators_name_no_tool():
 def test_an_investigator_cannot_reach_files_tools_or_the_network():
     """It gets a briefing and returns text. So nothing else may be imported there."""
     allowed = {"collections.abc", "dataclasses", "json", "math", "re", "typing", "pydantic", "app.investigation.models",
-               "app.investigation.policy", "app.investigation.investigators.base"}
+               "app.investigation.policy", "app.investigation.embedded", "app.investigation.investigators.base",
+               "app.investigation.investigators.claims", "app.investigation.investigators"}
     for path in (APP / "investigation" / "investigators").glob("*.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             names = [a.name for a in node.names] if isinstance(node, ast.Import) else (

@@ -149,6 +149,17 @@ class PropertyCheck(Record):
     expected: StrictBool | StrictInt | StrictFloat | Annotated[StrictStr, Field(max_length=100)]
 
 
+class ConflictReason(StrEnum):
+    """Why two claims of the user cannot both be true. A closed list, so the report can explain it in our words."""
+
+    OPPOSITE = "opposite"
+    DIFFERENT_FORMATS = "different_formats"
+    DIFFERENT_DEVICES = "different_devices"
+    DIFFERENT_DATES = "different_dates"
+    DIFFERENT_NUMBERS = "different_numbers"
+    GENERATED_OR_TAKEN = "generated_or_taken"
+
+
 class Objective(Record):
     """`check` is set before the finding, so a finding cannot pick its own test afterwards."""
 
@@ -158,11 +169,17 @@ class Objective(Record):
     source: Annotated[FromStatement | FromFact | FromEvidence, Field(discriminator="type")]
     check: PropertyCheck | None = None
     conflicts_with: tuple[ObjectiveId, ...] = ()  # earlier objectives that cannot be true together with this one
+    conflict_reasons: tuple[ConflictReason, ...] = ()  # one for each. Empty only in older traces
+    quotes: Literal["camera"] | None = None  # embedded texts to quote beside it. They are never verified
 
     @model_validator(mode="after")
     def _only_a_measurable_property_has_a_check(self) -> "Objective":
         if self.check and self.kind is not ObjectiveKind.MEASURABLE_PROPERTY:
             raise ValueError("only a 'measurable_property' objective can have a check")
+        if self.conflict_reasons and len(self.conflict_reasons) != len(self.conflicts_with):
+            raise ValueError("each conflict needs one reason")
+        if self.quotes and self.kind is not ObjectiveKind.OUTSIDE_CONTEXT:
+            raise ValueError("embedded texts are quoted only for a question that they cannot settle")
         return self
 
 

@@ -51,7 +51,9 @@ app/
 │   ├── execution.py     execute_requested(): gate, run, record the outcome
 │   ├── loop.py          investigate(): asks the investigator, checks, carries out, records
 │   ├── limits.py        What a case may use, and what is left
-│   ├── investigators/   base.py: the interface. rules.py: the deterministic planner. No model yet
+│   ├── investigators/   base.py: the interface. rules.py: the deterministic planner.
+│   │                    claims.py: which claims cannot both be true. No model yet
+│   ├── embedded.py      What a file says about its own camera. Never proof
 │   ├── policy.py        What evidence may support. Fixed rules
 │   ├── validator.py     conclude(): checks evidence and findings, can only lower them
 │   └── report.py        build_report(): the report of a completed case, from its trace

@@ -16,6 +16,7 @@ tests/
 │   ├── test_case_report.py           Citations, hostile text, wording
 │   ├── test_evidence_records.py      Every required field, exact links, replay, tampering
 │   ├── test_rules_investigator.py    How claims and facts become objectives
+│   ├── test_claim_conflicts.py       Which claims cannot both be true, and above all which can
 │   ├── claim_cases.py                Scripted cases for these four (no model or tool runs)
 │   ├── runner_tools.py               Small tools that misbehave on purpose, for the runner tests
 │   ├── test_file_parts.py            Reading file parts, also damaged ones

@@ -13,12 +13,14 @@ from typing import Literal
 from pydantic import AwareDatetime, JsonValue
 
 from app.investigation import events as ev
+from app.investigation.embedded import CAMERA_TEXTS, STATEMENTS, Lookup, camera
 from app.investigation.models import (
     ActionStatus,
     Actor,
     ActorKind,
     CaseId,
     ClaimStatus,
+    ConflictReason,
     EvidenceStrength,
     FromEvidence,
     FromFact,
@@ -39,6 +41,14 @@ from app.investigation.policy import CONSISTENCY_ONLY, PROPOSITIONS, describe
 from app.investigation.trace import iter_trace, replay_steps
 from app.investigation.validator import REASONS
 
+CONFLICTS: dict[ConflictReason, str] = {
+    ConflictReason.OPPOSITE: "one says the opposite of the other",
+    ConflictReason.DIFFERENT_FORMATS: "a file has only one format",
+    ConflictReason.DIFFERENT_DEVICES: "they name different devices that took the same file",
+    ConflictReason.DIFFERENT_DATES: "they name different times for the same recording",
+    ConflictReason.DIFFERENT_NUMBERS: "they state different numbers for the same property",
+    ConflictReason.GENERATED_OR_TAKEN: "a file that was generated as a whole was not taken with a device",
+}
 UNVERIFIED = "Quoted from the file. Not verified: anybody can write such text into a file."
 GENERAL_LIMITS = (
     "No result of this report shows that a file is authentic or unedited.",
@@ -94,6 +104,15 @@ class EvidenceRecord(Record):
     problem: str | None
 
 
+class Embedded(Record):
+    """What the file says about itself, beside the question it was looked up for. Not a finding about the world."""
+
+    found: Lookup
+    text: str
+    quoted: dict[str, str]  # exactly as in the file. See UNVERIFIED
+    evidence_ids: tuple[str, ...]
+
+
 class ObjectiveReport(Record):
     objective_id: str
     kind: ObjectiveKind
@@ -101,6 +120,8 @@ class ObjectiveReport(Record):
     label: Literal["observed", "inferred", "needs_outside_context", "needs_more_evidence"]
     asked_because: str
     conflicts_with: tuple[str, ...]  # objectives that cannot be true together with it, by the investigator
+    conflict_reasons: tuple[str, ...]  # one sentence for each
+    embedded: tuple[Embedded, ...]
     user_words: str | None
     status: ClaimStatus
     wording: str
@@ -213,6 +234,17 @@ def _wording(objective: Objective, status: ClaimStatus) -> str:
     return "Not established either way."
 
 
+def _embedded(objective: Objective, evidence: tuple[EvidenceRecord, ...]) -> tuple[Embedded, ...]:
+    """Only from accepted evidence that the investigator looked up for this objective."""
+    if objective.quotes != "camera":
+        return ()
+    return tuple(
+        Embedded(found=found, text=STATEMENTS[found], evidence_ids=(e.evidence_id,),
+                 quoted={k: e.untrusted_text[k] for k in CAMERA_TEXTS if k in e.untrusted_text})
+        for e in evidence if e.validation == "accepted" and objective.objective_id in e.proposed_relations
+        and (found := camera(e.values)))
+
+
 def _statements(items: Iterable[WeighedEvidence], *relations: Relation) -> tuple[Statement, ...]:
     return tuple(_statement(w.statement, w.evidence_id, w.strength) for w in items if w.relation in relations)
 
@@ -310,6 +342,8 @@ def build_report(trace_path: Path) -> CaseReport:
         objectives.append(ObjectiveReport(
             objective_id=objective.objective_id, kind=objective.kind, proposition=proposition, asked_because=because,
             conflicts_with=objective.conflicts_with,
+            conflict_reasons=tuple(CONFLICTS[r] for r in objective.conflict_reasons),
+            embedded=_embedded(objective, evidence),
             label=_label(outcome.status, reason, _statements(review.evidence, Relation.SUPPORTS, Relation.CONTRADICTS)),
             user_words=words, status=outcome.status, wording=_wording(objective, outcome.status), reason=reason,
             reason_text=REASONS[reason] if reason else None,
@@ -355,7 +389,8 @@ def _check_citations(report: CaseReport) -> None:
     accepted = {e.evidence_id for e in report.evidence
                 if e.validation == "accepted" and e.case_id == report.case_id and e.media_sha256 == report.media_sha256}
     groups = [o.supporting + o.contradicting + o.other for o in report.objectives]
-    for statement in [s for group in groups for s in group] + list(report.other_signs):
+    looked_up = [e for o in report.objectives for e in o.embedded]
+    for statement in [s for group in groups for s in group] + list(report.other_signs) + looked_up:
         if not statement.evidence_ids or not set(statement.evidence_ids) <= accepted:
             raise ReportError("a finding does not cite accepted evidence")
     for objective in report.objectives:
@@ -397,7 +432,12 @@ def to_markdown(report: CaseReport) -> str:
         out += ["", f"### {o.objective_id}: {o.status.upper()}", "", f"Status refers to: **{o.proposition}**", "",
                 f"- {o.label.replace('_', ' ').capitalize()}. {o.wording}"]
         out += [f"- User's words: {_quoted(o.user_words)}"] if o.user_words else [f"- {o.asked_because}"]
-        out += [f"- Cannot be true together with: {', '.join(o.conflicts_with)}"] if o.conflicts_with else []
+        reasons = o.conflict_reasons or ("",) * len(o.conflicts_with)
+        out += [f"- Cannot be true together with {other}{': ' if why else ''}{why}."
+                for other, why in zip(o.conflicts_with, reasons, strict=True)]
+        for e in o.embedded:
+            out.append(f"- Looked up in the file: {e.text} [{', '.join(e.evidence_ids)}]")
+            out += [f"  - {name}: {_quoted(text)} (unverified)" for name, text in e.quoted.items()]
         out += [f"- Why unresolved: {o.reason_text}"] if o.reason_text else []
         out += [f"- The policy would allow: '{o.policy_would_allow}'"] if o.policy_would_allow else []
         out += [f"- Confidence: {o.confidence}"] if o.confidence else []

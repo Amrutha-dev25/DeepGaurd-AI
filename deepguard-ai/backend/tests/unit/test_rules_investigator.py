@@ -78,15 +78,6 @@ def test_numbers_become_checks_only_if_something_measures_them(words, checks):
     assert all(stated_in(o.check, o.source.quote) for o in found if o.check), "the validator will accept its origin"
 
 
-def test_claims_are_kept_apart_and_conflicts_linked():
-    found = objectives("Shot on Canon.", "Straight from my iPhone.", "Filmed with a Canon.")
-    devices = [o for o in found if o.kind is K.OUTSIDE_CONTEXT]
-    assert [o.source.index for o in devices] == [0, 1, 2]
-    canon, phone, again = devices
-    assert (canon.conflicts_with, phone.conflicts_with) == ((), (canon.objective_id,))
-    assert again.conflicts_with == (phone.objective_id,), "the same device does not conflict"
-
-
 def test_an_open_question_is_turned_into_checks():
     assert len(kinds("Anything odd here?", mode="question")) == 4
 

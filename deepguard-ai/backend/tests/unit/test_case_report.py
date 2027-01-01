@@ -9,6 +9,7 @@ from app.investigation import models as m
 from app.investigation.events import ControlChanged, ModelCalled
 from app.investigation.report import (
     GENERAL_LIMITS,
+    Embedded,
     ReportError,
     Statement,
     _check_citations,
@@ -85,6 +86,15 @@ def test_every_finding_cites_accepted_evidence(tmp_path):
     refused = report.evidence[0].model_copy(update={"validation": "refused"})
     with pytest.raises(ReportError, match="does not cite"):
         _check_citations(report.model_copy(update={"evidence": (refused, *report.evidence[1:])}))
+
+
+def test_what_was_looked_up_also_needs_accepted_evidence(tmp_path):
+    report = rich(tmp_path).concluded()
+    for wrong in ((), ("ev-99",)):
+        note = Embedded(found="present", text="It names a camera.", quoted={"make": "Apple"}, evidence_ids=wrong)
+        changed = report.objectives[2].model_copy(update={"embedded": (note,)})
+        with pytest.raises(ReportError, match="does not cite"):
+            _check_citations(report.model_copy(update={"objectives": (*report.objectives[:2], changed)}))
 
 
 def test_no_sentence_of_the_model_gets_in(tmp_path):

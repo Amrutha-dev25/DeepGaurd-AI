@@ -35,6 +35,7 @@ from app.investigation.models import (
     Action,
     ActionStatus,
     ActorKind,
+    ClaimStatus,
     ErrorInfo,
     Finding,
     InvestigationState,
@@ -54,13 +55,13 @@ from app.investigation.models import (
 from app.investigation.policy import POLICY, PROPOSITIONS, applicable_kinds
 from app.investigation.storage import SYSTEM, Case
 from app.investigation.transitions import TransitionError, apply_event
-from app.investigation.validator import conclude
+from app.investigation.validator import approved_tools, assess, conclude
 from app.tools.manifest import Manifest
 from app.tools.registry import ToolRegistry, ToolUnavailable
 
 logger = logging.getLogger(__name__)
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 MAX_LISTED_TOOLS = 12  # with more, the briefing names only their categories
 BAD_REPLIES = 2  # in a row: the first may be repaired, the second ends the investigator's control
 TRIES = 2  # of the same step, and only if the first one failed for a temporary reason
@@ -310,7 +311,18 @@ def _payloads(decision: Decision, state: InvestigationState, registry: ToolRegis
             trial = apply_event(trial, event)
         except TransitionError as exc:
             raise InvalidReply("not_allowed", f"{payload.type}: {exc}") from exc
+    if isinstance(step, Finish) and step.reason == "enough_evidence":
+        _check_enough(trial, registry)
     return payloads
+
+
+def _check_enough(state: InvestigationState, registry: ToolRegistry) -> None:
+    """Nobody may stop with "enough evidence" while the validator would leave an objective open."""
+    decisions, _ = assess(state, approved_tools(registry, [e.tool.tool_id for e in state.evidence]))
+    still_open = [d.review.objective_id for d in decisions if d.status in (None, ClaimStatus.UNRESOLVED)]
+    if still_open:
+        raise InvalidReply("not_enough_evidence", f"These objectives are still unresolved: {', '.join(still_open)}. "
+                           "If no step can help, finish with 'no_useful_step'.")
 
 
 def _checked(findings: tuple) -> tuple:
