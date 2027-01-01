@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from app.core.consent import ExternalService, permit
 from app.core.verdict import sanitize_result
 from app.forensics.collector import collect_forensic_context
 from app.forensics.image_pipeline import run_image_pipeline
@@ -39,6 +40,18 @@ def _new_request_id() -> str:
 
 
 async def run_pipeline(
+    file_path: str,
+    file_bytes: bytes,
+    mime_type: str,
+    filename: str,
+    external_services: frozenset[ExternalService] = frozenset(),
+) -> dict[str, Any]:
+    """Analyse one file. Only `external_services` may receive anything about it."""
+    with permit(external_services):
+        return await _run_pipeline(file_path, file_bytes, mime_type, filename)
+
+
+async def _run_pipeline(
     file_path: str,
     file_bytes: bytes,
     mime_type: str,

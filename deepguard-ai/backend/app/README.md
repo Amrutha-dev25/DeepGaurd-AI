@@ -84,6 +84,7 @@ app/
 ```
 POST /api/analyze
   api/routes.py               check name, size, type and integrity
+  core/consent.py             which external services this upload allows
   investigator/pipeline.py    run the case
     media, forensics          validate, measure, hash
     investigator/routing.py   router agent (its answer does not change the route)

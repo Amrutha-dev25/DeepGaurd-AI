@@ -12,11 +12,14 @@ without a key are skipped instead of being called and failing.
 
 import logging
 import os
+from collections.abc import Callable
 from typing import Any
 
 from google.adk.models.lite_llm import LiteLlm
 
 from app.core.config import settings
+from app.core.consent import ExternalService, allowed, is_official
+from app.llm.guarded_clients import GuardedLiteLLMClient
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +97,18 @@ def model_usable(model: Any) -> bool:
     return model_problem(model) is None
 
 
+def send_problem(model: Any) -> str | None:
+    """Like model_problem(), but for the current request: the user must have allowed this provider."""
+    if problem := model_problem(model):
+        return problem
+    service = ExternalService(provider_of(model))
+    return None if allowed(service) else f"the user has not allowed {service} for this request"
+
+
+def model_permitted(model: Any) -> bool:
+    return send_problem(model) is None
+
+
 def withdrawn_warning(model: str) -> str | None:
     for name, reason in _WITHDRAWN_MODELS.items():
         if model.split("/")[-1] == name:
@@ -104,9 +119,33 @@ def withdrawn_warning(model: str) -> str | None:
 def sightengine_usable() -> bool:
     return bool(
         not settings.offline_mode
+        and settings.sightengine_enabled
         and settings.sightengine_api_user
         and settings.sightengine_api_secret
+        and is_official(ExternalService.SIGHTENGINE, settings.sightengine_api_url)
     )
+
+
+def sightengine_permitted() -> bool:
+    return sightengine_usable() and allowed(ExternalService.SIGHTENGINE)
+
+
+_ENDPOINTS = {
+    "sightengine_api_url": ExternalService.SIGHTENGINE,
+    "router_endpoint": ExternalService.GROQ,
+    "router_fallback2_endpoint": ExternalService.NVIDIA,
+    "router_fallback3_endpoint": ExternalService.NVIDIA,
+    "primary_endpoint": ExternalService.NVIDIA,
+    "fallback1_endpoint": ExternalService.NVIDIA,
+    "report_fallback2_endpoint": ExternalService.NVIDIA,
+    "report_fallback3_endpoint": ExternalService.NVIDIA,
+}
+
+
+def refused_endpoints() -> list[str]:
+    """Settings that name another address than the service's own. Requests there are refused."""
+    return [name.upper() for name, service in _ENDPOINTS.items()
+            if getattr(settings, name) and not is_official(service, getattr(settings, name))]
 
 
 def _gemini_fallback(model: str) -> list[str]:
@@ -125,20 +164,24 @@ def stage_models() -> dict[str, list[str]]:
     }
 
 
-def vision_fallback_usable() -> bool:
+def vision_fallback_usable(usable: Callable[[Any], bool] = model_usable) -> bool:
     """Vision LLMs only run when a supervisor can dispatch them."""
     stages = stage_models()
-    return any(map(model_usable, stages["supervisor"])) and any(map(model_usable, stages["analysis"]))
+    return any(map(usable, stages["supervisor"])) and any(map(usable, stages["analysis"]))
 
 
-def runtime_status() -> dict[str, Any]:
-    """Non-secret summary of what this process is configured to do."""
+def runtime_status(this_request: bool = False) -> dict[str, Any]:
+    """Non-secret summary of what this process is configured to do.
+
+    With `this_request`, only what the user has allowed for the current request counts.
+    """
+    usable = model_permitted if this_request else model_usable
     stages = {
-        stage: any(model_usable(m) for m in models)
+        stage: any(usable(m) for m in models)
         for stage, models in stage_models().items()
     }
-    detector = sightengine_usable()
-    detection = detector or vision_fallback_usable()
+    detector = sightengine_permitted() if this_request else sightengine_usable()
+    detection = detector or vision_fallback_usable(usable)
     if not detector and not any(stages.values()):
         mode = "offline"
     elif detector and all(stages.values()):
@@ -187,7 +230,7 @@ def build_model(
         kwargs["base_url"] = endpoint
     if json_output:
         kwargs["response_format"] = {"type": "json_object"}
-    return LiteLlm(**kwargs)
+    return LiteLlm(llm_client=GuardedLiteLLMClient(ExternalService(provider)), **kwargs)
 
 
 # ── Router Agent ─────────────────────────────────────────────────────

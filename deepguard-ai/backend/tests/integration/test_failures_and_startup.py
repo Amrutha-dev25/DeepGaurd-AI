@@ -17,7 +17,9 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core import consent
 from app.core.config import Settings, settings
+from app.core.consent import ExternalService
 from app.investigator import analysis
 from app.investigator.pipeline import run_pipeline
 from app.investigator.supervisor_agent import (
@@ -108,7 +110,7 @@ async def test_failed_detector_is_not_reported_as_a_verdict(monkeypatch, online,
         return {"verdict": "error", "confidence": 0.0, "error": "quota"}
 
     monkeypatch.setattr(sightengine, "analyze_with_sightengine", down)
-    result = await run_pipeline(str(jpg), jpg.read_bytes(), "image/jpeg", jpg.name)
+    result = await run_pipeline(str(jpg), jpg.read_bytes(), "image/jpeg", jpg.name, frozenset(ExternalService))
     assert result["report_json"]["verdict"] == "inconclusive"
     assert result["report_json"]["model_used"] == "none"
 
@@ -128,7 +130,7 @@ async def test_all_providers_failing_is_not_presented_as_an_investigation(monkey
 
     monkeypatch.setattr(sightengine, "analyze_with_sightengine", down)
     monkeypatch.setattr(agent_runner, "_run_agent_isolated", gone)
-    result = await run_pipeline(str(jpg), jpg.read_bytes(), "image/jpeg", jpg.name)
+    result = await run_pipeline(str(jpg), jpg.read_bytes(), "image/jpeg", jpg.name, frozenset(ExternalService))
     report = result["report_json"]
     assert (report["verdict"], report["confidence"]) == ("inconclusive", 0.0)
     assert "supervisor determined" not in json.dumps(report)
@@ -163,12 +165,14 @@ def _serve(status: int, message: dict):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status,expected_ok", [(200, True), (410, False)])
-async def test_adk_and_litellm_versions_work_together(online, status, expected_ok):
+async def test_adk_and_litellm_versions_work_together(online, monkeypatch, status, expected_ok):
     """The real ADK + LiteLLM code path, against a local HTTP stub (not a real provider)."""
     from app.investigator.router_agent import create_router_agent
 
     server, received = _serve(status, {"role": "assistant", "content": '{"file_type":"image"}'})
     try:
+        # Only a test can do this: the address of a service is not a setting.
+        monkeypatch.setitem(consent.ORIGINS, ExternalService.GROQ, f"http://127.0.0.1:{server.server_port}")
         online(groq_api_key="test-key", router_endpoint=f"http://127.0.0.1:{server.server_port}/v1")
         text, ok = await agent_runner.run_agent_safe(create_router_agent(), "classify", timeout=30)
     finally:

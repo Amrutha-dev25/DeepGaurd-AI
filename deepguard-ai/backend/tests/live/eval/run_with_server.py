@@ -41,7 +41,8 @@ def call_api(filename, subdir):
     with open(path, "rb") as f:
         t0 = time.perf_counter()
         resp = requests.post("http://localhost:8001/api/analyze",
-            files={"file": (filename, f)}, timeout=300)
+            files={"file": (filename, f)},
+            data={"external_services": os.environ.get("LIVE_TEST_SERVICES", "")}, timeout=300)
         elapsed = time.perf_counter() - t0
     body = resp.json()
     return {"filename": filename, "elapsed": round(elapsed, 1), **body}

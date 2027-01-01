@@ -55,11 +55,11 @@ def _format_result(r: dict) -> str:
     return v or "unknown"
 
 
-def _call_api(url: str, file_path: Path) -> dict:
+def _call_api(url: str, file_path: Path, services: str = "") -> dict:
     """POST file to /api/analyze.  Exactly one attempt — never retry."""
     with open(file_path, "rb") as f:
         files = {"file": (file_path.name, f)}
-        resp = requests.post(f"{url}/api/analyze", files=files, timeout=300)
+        resp = requests.post(f"{url}/api/analyze", files=files, data={"external_services": services}, timeout=300)
     # On HTTP error, include the response body in the exception
     if not resp.ok:
         body_preview = resp.text[:500]
@@ -96,6 +96,8 @@ def main() -> None:
     parser.add_argument("--url", default="http://localhost:8000", help="Backend API base URL (default: http://localhost:8000)")
     parser.add_argument("--output", default=DEFAULT_OUTPUT, help="Output markdown file path")
     parser.add_argument("--dry-run", action="store_true", help="List files and API endpoint without making requests")
+    parser.add_argument("--allow-external", default="", metavar="NAMES",
+                        help="External services that may receive the files, e.g. sightengine,groq. Default: none, so every result is inconclusive")
     args = parser.parse_args()
 
     url = args.url.rstrip("/")
@@ -149,7 +151,7 @@ def main() -> None:
         print(f"  [{i}/{len(candidates)}] {mtype}/{gt}: {fp.name} ... ", end="", flush=True)
         try:
             t0 = time.perf_counter()
-            api_resp = _call_api(url, fp)
+            api_resp = _call_api(url, fp, args.allow_external)
             elapsed = time.perf_counter() - t0
 
             # API response has top-level verdict/confidence,

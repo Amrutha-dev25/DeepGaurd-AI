@@ -138,7 +138,7 @@ def build_final_result(
         "routing": routing,
         "agent_logs": agent_logs,
         "degraded": router_degraded or report_degraded,
-        "runtime": runtime_status(),
+        "runtime": runtime_status(this_request=True),
         "diagnostic_images": diagnostic_images or {},
         "anomaly_regions": anomaly_regions or [],
         "investigation_trace": investigation_trace or {},

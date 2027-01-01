@@ -3,7 +3,7 @@
 import logging
 from uuid import uuid4
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
@@ -15,6 +15,7 @@ from app.api.uploads import (
     save_upload,
 )
 from app.core.config import settings
+from app.core.consent import InvalidConsent, parse_consent
 from app.investigator.pipeline import run_pipeline
 from app.llm.provider_factory import runtime_status
 from app.media.injection import looks_like_instructions
@@ -69,7 +70,17 @@ async def readyz():
 
 @router.post("/api/analyze")
 @limiter.limit("20/minute")
-async def analyze(request: Request, file: UploadFile = File(...)):
+async def analyze(
+    request: Request,
+    file: UploadFile = File(...),
+    external_services: list[str] = Form(default=[], description=(
+        "Services that may receive data about this file, for example 'sightengine,groq'. Empty: none.")),
+):
+    try:
+        consent = parse_consent(external_services)
+    except InvalidConsent as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     if not file.filename:
         raise HTTPException(status_code=400, detail="No file uploaded.")
 
@@ -132,6 +143,7 @@ async def analyze(request: Request, file: UploadFile = File(...)):
                 file_bytes=file_bytes,
                 mime_type=mime,
                 filename=filename,
+                external_services=consent,
             )
         except Exception as exc:
             raise _internal_error("The analysis failed unexpectedly.") from exc

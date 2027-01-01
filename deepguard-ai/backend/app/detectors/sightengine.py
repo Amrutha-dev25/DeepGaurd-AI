@@ -18,6 +18,7 @@ import aiohttp
 from PIL import Image
 
 from app.core.config import settings
+from app.core.consent import ExternalService, NotPermitted, check_request
 
 logger = logging.getLogger(__name__)
 
@@ -356,6 +357,14 @@ async def analyze_with_sightengine(
             "error": "Sightengine credentials not configured",
         }
 
+    try:
+        if not settings.sightengine_enabled:
+            raise NotPermitted("SIGHTENGINE_ENABLED is off")
+        check_request(ExternalService.SIGHTENGINE, settings.sightengine_api_url)
+    except NotPermitted as exc:
+        logger.warning("Sightengine request refused: %s", exc)
+        return {"verdict": "error", "confidence": 0.0, "error": f"Not sent: {exc}"}
+
     # Resize large images before sending to reduce upload/processing time
     resized_bytes = _resize_large_image(image_bytes, mime_type)
 
@@ -371,6 +380,7 @@ async def analyze_with_sightengine(
             async with session.post(
                 url,
                 data=data,
+                allow_redirects=False,  # a redirect is then a failure, like any status but 200
                 timeout=aiohttp.ClientTimeout(total=timeout),
             ) as resp:
                 body = await resp.text()

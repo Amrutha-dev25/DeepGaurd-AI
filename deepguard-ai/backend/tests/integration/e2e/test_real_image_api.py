@@ -6,11 +6,15 @@ If Sightengine is unconfigured, the pipeline tests the fallback chain instead.
 
 import json
 import logging
+import os
 
 import httpx
 import pytest
 
 logger = logging.getLogger(__name__)
+
+# Empty unless you name services, so these tests send nothing by themselves, whatever keys are set.
+LIVE_CONSENT = {"external_services": os.environ.get("LIVE_TEST_SERVICES", "")}
 
 
 def _check_response_shape(response: dict) -> None:
@@ -78,6 +82,7 @@ class TestRealImageAPI:
         response = httpx.post(
             f"{e2e_server}/api/analyze",
             files={"file": ("e2e_test.jpg", test_jpeg_bytes, "image/jpeg")},
+            data=LIVE_CONSENT,
             timeout=120,
         )
         assert response.status_code == 200, f"API returned {response.status_code}: {response.text[:500]}"
@@ -115,6 +120,7 @@ class TestRealImageAPI:
         response = httpx.post(
             f"{e2e_server}/api/analyze",
             files={"file": ("diag_test.jpg", test_jpeg_bytes, "image/jpeg")},
+            data=LIVE_CONSENT,
             timeout=120,
         )
         assert response.status_code == 200

@@ -20,7 +20,8 @@ def call_api(filename: str, subdir: str) -> dict:
     path = f"{EVAL}/{subdir}/{filename}"
     with open(path, "rb") as f:
         t0 = time.perf_counter()
-        resp = requests.post(f"{BASE}/api/analyze", files={"file": (filename, f)}, timeout=180)
+        resp = requests.post(f"{BASE}/api/analyze", files={"file": (filename, f)},
+                             data={"external_services": os.environ.get("LIVE_TEST_SERVICES", "")}, timeout=180)
         elapsed = time.perf_counter() - t0
     body = resp.json()
     return {"filename": filename, "elapsed": round(elapsed, 1), **body}

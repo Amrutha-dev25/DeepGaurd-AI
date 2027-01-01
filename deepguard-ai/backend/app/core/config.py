@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     offline_mode: bool = False
 
     # ── Sightengine (Analysis Primary — REST API) ─────────────────────────
+    sightengine_enabled: bool = False  # keys alone do not switch it on
     sightengine_api_user: str = ""
     sightengine_api_secret: str = ""
     sightengine_api_url: str = "https://api.sightengine.com/1.0/check.json"

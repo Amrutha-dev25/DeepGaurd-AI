@@ -9,11 +9,24 @@ import json
 import logging
 from typing import Any
 
+import requests
 from google.adk.tools import FunctionTool
 
 from app.core.config import settings
+from app.core.consent import ExternalService, NotPermitted, allowed, check_request
 
 logger = logging.getLogger(__name__)
+
+
+class _GuardedSession(requests.Session):
+    """Checks every request when it is sent, and follows no redirect."""
+
+    def send(self, request: requests.PreparedRequest, **kwargs: Any) -> requests.Response:
+        check_request(ExternalService.TAVILY, request.url or "")
+        response = super().send(request, **{**kwargs, "allow_redirects": False})
+        if 300 <= response.status_code < 400:
+            raise NotPermitted("the service answered with a redirect")
+        return response
 
 
 def search_web(query: str, num_results: int = 5) -> dict[str, Any]:
@@ -39,9 +52,12 @@ def search_web(query: str, num_results: int = 5) -> dict[str, Any]:
             "note": "Web search not configured — set TAVILY_API_KEY.",
         }
 
+    if not allowed(ExternalService.TAVILY):
+        return {"results": [], "total_results": 0, "note": "Web search was not allowed for this file."}
+
     try:
         from tavily import TavilyClient
-        client = TavilyClient(api_key=api_key)
+        client = TavilyClient(api_key=api_key, session=_GuardedSession())
         response = client.search(query=query, max_results=min(num_results, 10))
         for item in response.get("results", []):
             results.append({

@@ -96,7 +96,7 @@ def no_detector_verdict() -> dict[str, Any]:
         "analysis_summary": message,
         "key_indicators": [],
         "limitations": "This version has no local deepfake detector.",
-        "recommendation": "Configure a detection service and run the analysis again.",
+        "recommendation": "Configure a detection service, allow it for this file, and run the analysis again.",
     }
 
 

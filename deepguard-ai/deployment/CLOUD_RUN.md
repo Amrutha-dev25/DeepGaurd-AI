@@ -106,6 +106,7 @@ Required secrets/vars:
 
 | Variable | Required | Description |
 |----------|----------|-------------|
+| `SIGHTENGINE_ENABLED` | Yes | `true`, or Sightengine stays off. Each upload must also allow it |
 | `SIGHTENGINE_API_USER` 🔒 | Yes | Sightengine API username |
 | `SIGHTENGINE_API_SECRET` 🔒 | Yes | Sightengine API secret |
 | `GROQ_API_KEY` 🔒 | Yes | Groq API key (Router + Report primary) |

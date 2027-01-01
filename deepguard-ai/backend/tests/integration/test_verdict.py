@@ -34,8 +34,8 @@ def detector(verdict, confidence):
 
 
 @pytest.fixture
-def investigate(monkeypatch):
-    """Run the real analysis stage. Returns (verdict, model_used, trace, prompts)."""
+def investigate(monkeypatch, online):
+    """Run the real analysis stage, with consent for all services. Returns (verdict, model_used, trace, prompts)."""
     monkeypatch.setattr(settings, "offline_mode", False)
     monkeypatch.setattr(pf, "_nvidia_key", "k")
     for key in ("groq_api_key", "google_api_key"):
@@ -364,7 +364,7 @@ async def test_missing_frames_never_support_real(score_frames, frames, expected)
 
 
 @pytest.mark.asyncio
-async def test_detector_reply_without_a_score_is_an_error(monkeypatch):
+async def test_detector_reply_without_a_score_is_an_error(monkeypatch, online):
     class Response:
         status = 200
 
@@ -382,6 +382,7 @@ async def test_detector_reply_without_a_score_is_an_error(monkeypatch):
     monkeypatch.setattr(sightengine.aiohttp.ClientSession, "post", lambda *a, **k: Response())
     result = await sightengine.analyze_with_sightengine(b"not an image")
     assert (result["verdict"], result["confidence"]) == ("error", 0.0)
+    assert result["error"] == "Sightengine returned no score"
 
 
 # ── Through the API ──────────────────────────────────────────────────

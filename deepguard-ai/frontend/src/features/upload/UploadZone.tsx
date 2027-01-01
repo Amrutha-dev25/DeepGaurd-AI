@@ -7,10 +7,11 @@ import { useRef, useState } from 'react';
 import type { ChangeEvent, DragEvent } from 'react';
 import { Upload, Link as LinkIcon } from 'lucide-react';
 import AlertMessage from '../../components/common/AlertMessage';
+import ExternalServicesConsent from './ExternalServicesConsent';
 import { ACCEPTED_MIME_TYPES, findUploadProblem, LIMITS_TEXT } from './uploadLimits';
 
 interface UploadZoneProps {
-  onFileSelect: (file: File) => void;
+  onFileSelect: (file: File, externalServices: readonly string[]) => void;
   isLoading: boolean;
 }
 
@@ -18,6 +19,7 @@ export default function UploadZone({ onFileSelect, isLoading }: UploadZoneProps)
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragActive, setIsDragActive] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [allowed, setAllowed] = useState<string[]>([]);
 
   const handleDrag = (e: DragEvent) => {
     e.preventDefault();
@@ -33,7 +35,8 @@ export default function UploadZone({ onFileSelect, isLoading }: UploadZoneProps)
     const problem = findUploadProblem(file);
     setErrorMsg(problem ?? '');
     if (problem) return;
-    onFileSelect(file);
+    onFileSelect(file, allowed);
+    setAllowed([]); // consent is for this file only
   };
 
   const handleDrop = (e: DragEvent) => {
@@ -64,6 +67,8 @@ export default function UploadZone({ onFileSelect, isLoading }: UploadZoneProps)
           Provide an image or high-definition video file to initiate forensic analysis.
         </p>
       </div>
+
+      <ExternalServicesConsent chosen={allowed} onChange={setAllowed} disabled={isLoading} />
 
       <div
         onDragEnter={handleDrag}
