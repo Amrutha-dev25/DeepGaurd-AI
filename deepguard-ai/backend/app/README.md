@@ -41,7 +41,7 @@ app/
 │   ├── evidence.py      Evidence table helpers
 │   ├── prompts.py       Prompt text
 │   └── agent_set.py     Creates the agents
-├── investigation/       New system, steps A1, A2 and A5. Not used by any route yet
+├── investigation/       New system, steps A1, A2, A5 and A6. Not used by any route yet
 │   ├── models.py        Typed records of a case
 │   ├── events.py        Trace events, and who may write each one
 │   ├── transitions.py   apply_event(): the only way state changes
@@ -49,6 +49,11 @@ app/
 │   ├── storage.py       CaseStore: private case folders, reopening, deleting
 │   ├── intake.py        open_case(): checks a file and binds it to a new case
 │   ├── execution.py     execute_requested(): gate, run, record the outcome
+│   ├── loop.py          investigate(): asks the investigator, checks, carries out, records
+│   ├── limits.py        What a case may use, and what is left
+│   ├── investigators/   base.py: the interface. rules.py: the deterministic planner.
+│   │                    claims.py: which claims cannot both be true. No model yet
+│   ├── embedded.py      What a file says about its own camera. Never proof
 │   ├── policy.py        What evidence may support. Fixed rules
 │   ├── validator.py     conclude(): checks evidence and findings, can only lower them
 │   └── report.py        build_report(): the report of a completed case, from its trace

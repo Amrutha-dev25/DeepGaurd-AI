@@ -5,6 +5,7 @@ gate first. Nothing here chooses a tool or a next step.
 """
 
 from collections.abc import Callable
+from dataclasses import dataclass, replace
 
 from app.investigation.events import ToolAccepted, ToolFinished, ToolRefused
 from app.investigation.models import (
@@ -38,7 +39,16 @@ def _evidence(case: Case, action_id: str, spec: ToolSpec, tool: ToolRef, output:
         for n, item in enumerate(output.observations, start=1))
 
 
-def execute_requested(case: Case, registry: ToolRegistry) -> InvestigationState:
+@dataclass(frozen=True)
+class RunLimits:
+    """Limits of the investigation. They can only lower those of the tool itself."""
+
+    tool_seconds: float
+    tool_memory_mb: int
+    total_seconds: float  # for start and run together
+
+
+def execute_requested(case: Case, registry: ToolRegistry, limits: RunLimits | None = None) -> InvestigationState:
     """Let the gate decide on the tool call that the case is waiting for, then run it.
 
     A refusal is recorded like any other outcome, and the case goes on.
@@ -51,11 +61,17 @@ def execute_requested(case: Case, registry: ToolRegistry) -> InvestigationState:
     except gate.Refused as refusal:
         return case.record(SYSTEM, ToolRefused(
             action_id=action.call.action_id, error=ErrorInfo(code=refusal.code, message=refusal.message)))
-    return execute(case, allowed.spec, allowed.clean_output)
+    spec, total = allowed.spec, None
+    if limits:
+        spec = replace(spec, timeout_s=min(spec.timeout_s, limits.tool_seconds),
+                       memory_mb=min(spec.memory_mb, limits.tool_memory_mb))
+        total = limits.total_seconds
+    return execute(case, spec, allowed.clean_output, total)
 
 
 def execute(
     case: Case, spec: ToolSpec, clean_output: Callable[[ToolOutput], ToolOutput] = lambda output: output,
+    total_s: float | None = None,
 ) -> InvestigationState:
     """Internal step without a gate. The app calls it only through execute_requested().
 
@@ -82,7 +98,7 @@ def execute(
 
     try:
         work_dir = case.new_work_dir(action_id)
-        result = run_isolated(spec, case.media_path, work_dir, case.storage_root, action.call.arguments)
+        result = run_isolated(spec, case.media_path, work_dir, case.storage_root, action.call.arguments, total_s)
         if result.status is not RunStatus.SUCCEEDED:
             return failed(result.status, ErrorInfo(
                 code=result.error_code, message=result.error_message, retryable=result.error_code in _RETRYABLE),

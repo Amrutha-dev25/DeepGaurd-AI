@@ -30,9 +30,11 @@ from app.investigation.models import (
     Evidence,
     EvidenceLink,
     Finding,
+    LoopRun,
     ModelCall,
     Objective,
     Plan,
+    PlannerCall,
     Record,
     Report,
     Sha256,
@@ -72,6 +74,20 @@ class ControlChanged(Record):
 class ModelCalled(Record):
     type: Literal["model_called"] = "model_called"
     call: ModelCall
+
+
+class LoopStarted(Record):
+    """Also written each time a case is continued after a crash or restart."""
+
+    type: Literal["loop_started"] = "loop_started"
+    run: LoopRun
+
+
+class PlannerAnswered(Record):
+    """Written before the decisions that follow from it, and also if the answer was refused."""
+
+    type: Literal["planner_answered"] = "planner_answered"
+    call: PlannerCall
 
 
 class ObjectiveAdded(Record):
@@ -156,7 +172,7 @@ class CaseFailed(Record):
 
 
 Payload = Annotated[
-    CaseOpened | ControlChanged | ModelCalled | ObjectiveAdded | PlanSet | ToolRequested | ToolAccepted
+    CaseOpened | ControlChanged | ModelCalled | LoopStarted | PlannerAnswered | ObjectiveAdded | PlanSet | ToolRequested | ToolAccepted
     | ToolRefused | ToolFinished | EvidenceAssessed | FindingProposed | InvestigationStopped
     | FindingValidated | ReportCompleted | CaseFailed,
     Field(discriminator="type"),
@@ -169,6 +185,8 @@ ALLOWED_ACTORS: dict[type[Record], frozenset[ActorKind]] = {
     CaseOpened: _CODE,
     ControlChanged: _CODE,
     ModelCalled: _CODE,
+    LoopStarted: _CODE,
+    PlannerAnswered: _CODE,
     ObjectiveAdded: _INVESTIGATOR,
     PlanSet: _INVESTIGATOR,
     ToolRequested: _INVESTIGATOR,

@@ -31,7 +31,7 @@ from app.investigation.models import (
     ErrorInfo,
     InvestigationState,
 )
-from app.investigation.trace import TraceRecorder, replay
+from app.investigation.trace import TraceRecorder, drop_unfinished_line, replay
 from app.media.validation import EXTENSION_FOR
 
 logger = logging.getLogger(__name__)
@@ -76,6 +76,7 @@ class Case:
         self._recorder = recorder
         self.folder = folder  # internal: never put it into a trace, a prompt or a response
         self.record = recorder.record
+        self.dropped_bytes = 0  # of an unfinished last line, see open()
 
     @property
     def state(self) -> InvestigationState:
@@ -173,12 +174,15 @@ class CaseStore:
     def open(self, case_id: str) -> Case:
         """Open a stored case to continue it. The whole trace is checked first.
 
-        A tool run that was under way when the backend stopped is closed as interrupted.
+        A last line that the backend did not finish writing is removed. A tool run that was
+        under way when the backend stopped is closed as interrupted.
         """
         folder = self._existing(case_id)
         self._claim(case_id)
         try:
+            dropped = drop_unfinished_line(folder / "trace.jsonl")
             case = Case(self, folder, TraceRecorder.resume(folder / "trace.jsonl"))
+            case.dropped_bytes = dropped
         except BaseException:
             self._released(case_id)
             raise

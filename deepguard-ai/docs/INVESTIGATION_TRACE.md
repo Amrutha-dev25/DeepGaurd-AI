@@ -2,7 +2,7 @@
 
 Step A1 of the new investigation system. Step A2 stores and fills these traces. It lives in `backend/app/investigation/`.
 
-**This is infrastructure only.** There is no agent, investigation loop, model call or forensic tool yet, and no API route uses it.
+No API route uses this yet. The [investigation loop](INVESTIGATION_LOOP.md) (A6) has a deterministic planner and no AI model yet.
 
 ## The idea
 
@@ -79,6 +79,17 @@ Large outputs are not stored. The trace names them by hash and size (`ArtifactRe
 
 **Privacy:** there is no field for a path or file name. Prompts and model replies are kept only as hashes. A model gives a reason of at most 400 characters, and its private reasoning has no place in the format. `untrusted_text` can hold text from the file, so treat a trace as private data.
 
+### Events of the loop
+
+| Event | Written by | Holds |
+|---|---|---|
+| `loop_started` | code | Versions of the loop and the policy, limits, usable tools with fingerprints, bytes of a removed unfinished line. Again after each restart |
+| `planner_answered` | code | Who was asked, whether the reply was accepted, rejected or did not come, hashes of question and reply, time, a code for what was wrong |
+
+`planner_answered` comes before the decisions that follow from it. Those are written by the planner itself (`rules` or `model`). The text of a reply that was refused is not kept. The state also holds `active_ms`: the time of the investigation, without the time in which the app was off.
+
+If the app stops while it writes a line, that line has no end. `store.open()` removes it, because it never counted, and continues. Any other damage is refused and left as it is.
+
 ## Replay contract
 
 1. Replay reads one file. It runs no tool, calls no model and uses no network or clock.
@@ -116,6 +127,5 @@ state = replay(path, expected_head=saved_head)
 
 ## Not done yet
 
-- Repairing an unfinished last line. It is reported, and the events before it stay readable, but such a case cannot be continued yet (A6). `TraceRecorder.resume()` continues a trace that is complete.
-- Limits and the loop (A6), API access (A7).
+- API access (A7).
 - One recorder is for one thread. Two processes must not share a case.

@@ -16,8 +16,8 @@ Last updated: 30 December 2026. This file tracks the rebuild. The older engineer
 | Stage A2: intake, evidence storage, isolated tool runner | Done, merged (PR #7). No route uses it yet |
 | Stage A3: tool manifests, registry, approval, gate | Done, pushed on `stage-a/a3-tool-registry` |
 | Stage A4: six forensic tools, health check, test reports | Done, pushed on `stage-a/a4-forensic-tools`. Five tools are approved, `scan_timeline` is not. Limits: `deepguard-ai/docs/FORENSIC_TOOLS.md` |
-| Stage A5: claim policy, validator and report | Done on `stage-a/a5-claim-policy`, awaiting review. Rules and limits: `deepguard-ai/docs/CLAIM_POLICY.md` |
-| Stage A6: investigation loop, limits per case, recovery, switching off failing tools | Not started. **No agent exists yet** |
+| Stage A5: claim policy, validator and report | Done, committed (465e210). Rules and limits: `deepguard-ai/docs/CLAIM_POLICY.md` |
+| Stage A6: investigation loop, limits per case, recovery, switching off failing tools | Done on `stage-a/a6-investigation-loop` (60ecdd0), corrections awaiting review. **The planner is deterministic. There is no AI in it yet.** See `deepguard-ai/docs/INVESTIGATION_LOOP.md` |
 | Stage A7: API, scheduled deletion, hardened container | Not started |
 | Stage A8: evaluation cases | Not started |
 | Stage B: local model as investigator | Not started |
@@ -26,7 +26,7 @@ Last updated: 30 December 2026. This file tracks the rebuild. The older engineer
 
 - Installs from a clean clone on Python 3.11, 3.12 and 3.13.
 - Backend and frontend start without API keys and communicate.
-- 1563 offline backend tests (on Linux; 8 more run only on Windows), 15 frontend unit tests and 16 browser tests pass.
+- 1880 offline backend tests (on Linux; 8 more run only on Windows), 15 frontend unit tests and 16 browser tests pass.
 - Final verdicts are decided by code in `backend/app/core/verdict.py`, not by a language model.
 - The backend is split into packages; see `deepguard-ai/backend/app/README.md`.
 - **No local deepfake detector.** The six forensic tools look for traces of edits; they cannot recognise generated media. Without external services every verdict is `inconclusive`.
@@ -56,7 +56,7 @@ Details: `AUDIT_REPORT.md` and `TASK1_REPORT.md`.
 
 ## Next milestone
 
-Stage A6, after A5 is reviewed.
+Stage A7, after A6 is reviewed.
 
 ## Commands
 

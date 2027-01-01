@@ -229,7 +229,8 @@ def test_every_event_type_has_an_owner_and_a_rule():
     types = {t for t in vars(ev).values()
              if isinstance(t, type) and issubclass(t, m.Record) and "type" in t.model_fields and t.__module__ == ev.__name__}
     assert types == set(ev.ALLOWED_ACTORS) == set(_HANDLERS) | {ev.CaseOpened}
-    assert {type(p) for _, p in FULL_CASE} | {ev.CaseOpened, ev.ControlChanged, ev.CaseFailed} == types
+    assert {type(p) for _, p in FULL_CASE} | {
+        ev.CaseOpened, ev.ControlChanged, ev.CaseFailed, ev.LoopStarted, ev.PlannerAnswered} == types  # the last two: test_loop.py
 
 
 def test_a_full_case_ends_as_recorded(tmp_path):

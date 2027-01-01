@@ -145,9 +145,11 @@ def _read_result(spec: ToolSpec, work_dir: Path, storage_root: Path) -> tuple[To
 
 def run_isolated(
     spec: ToolSpec, media: Path, work_dir: Path, storage_root: Path, arguments: dict | None = None,
+    total_s: float | None = None,
 ) -> RunResult:
     """Run `spec` once. `work_dir` must be new and empty. Blocks until the process has ended.
 
+    `total_s` limits start and run together, for a caller that has less time left than both limits allow.
     Never raises because of the tool. In async code, call it with asyncio.to_thread.
     """
     started = time.monotonic()
@@ -188,13 +190,16 @@ def run_isolated(
             process.stdin.close()
         except OSError:
             pass  # it has ended already: reported below as crashed
-        deadline, running = started + _START_SECONDS, False
+        latest = started + (total_s if total_s is not None else float("inf"))
+        deadline, running = min(started + _START_SECONDS, latest), False
         while process.poll() is None:
             if not running and (work_dir / _STARTED).exists():  # from here on, the tool's own limit counts
-                deadline, running = time.monotonic() + spec.timeout_s, True
+                deadline, running = min(time.monotonic() + spec.timeout_s, latest), True
             if time.monotonic() > deadline:
                 if not running:
                     return ended(RunStatus.TIMED_OUT, "start_timeout", "The tool did not start in time.")
+                if time.monotonic() > latest:
+                    return ended(RunStatus.TIMED_OUT, "no_time_left", "The time of the investigation ran out.")
                 return ended(RunStatus.TIMED_OUT, "timeout", f"The tool ran longer than {spec.timeout_s:g} seconds.")
             if _folder_too_large(work_dir, spec):
                 return ended(RunStatus.FAILED, "output_too_large", "The tool wrote more data than it may.")

@@ -2,7 +2,7 @@
 
 Step A2 of the new investigation system: `storage.py`, `intake.py` and `execution.py` in `backend/app/investigation/`.
 
-**No API route uses this yet.** `/api/analyze` works as before and stores nothing here. There is no agent and no forensic tool.
+**No API route uses this yet.** `/api/analyze` works as before and stores nothing here. The [investigation loop](INVESTIGATION_LOOP.md) (A6) has a deterministic planner and no AI model yet.
 
 ## One case, one folder
 
@@ -55,7 +55,7 @@ with open_case(store, upload, "claim", controller, ("One take.",)) as case:
 
 `store.open(case_id)` checks the whole trace, then continues it. A tool run that was under way when the backend stopped is recorded as `interrupted`; one that had not started is `refused`. Nothing is run again by itself.
 
-If the backend died while writing a line, that last line is incomplete and the case cannot be continued. It stays readable up to that line. Repair comes in step A6.
+If the backend died while writing a line, that unfinished line is removed, and the case continues from the line before. Any other damage is refused, and nothing is changed.
 
 ## Privacy
 

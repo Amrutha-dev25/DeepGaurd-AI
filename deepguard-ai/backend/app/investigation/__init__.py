@@ -1,1 +1,1 @@
-"""State, trace and replay for investigations. No loop, model or forensic tool lives here."""
+"""The new investigation system: state, trace, loop, claim policy and report. No AI model and no forensic tool lives here."""

@@ -1,6 +1,6 @@
 # Claim policy, validator and report
 
-Step A5 of the new investigation system: `policy.py`, `validator.py` and `report.py` in `backend/app/investigation/`. They decide what evidence may support. **They are fixed rules in code, without a model.** No API route uses them yet, and there is no agent: today only tests write cases.
+Step A5 of the new investigation system: `policy.py`, `validator.py` and `report.py` in `backend/app/investigation/`. They decide what evidence may support. **They are fixed rules in code, without a model.** No API route uses them yet. The [investigation loop](INVESTIGATION_LOOP.md) writes the cases.
 
 The investigator (later a model or the rules) *proposes* links and findings. Code checks them, and can only keep or lower them.
 
