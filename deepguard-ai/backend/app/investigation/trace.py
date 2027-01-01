@@ -27,6 +27,10 @@ class TraceError(ValueError):
     """The trace is damaged, was changed, or cannot be read by this version."""
 
 
+class UnfinishedLine(TraceError):
+    """Only the last line is incomplete. Everything before it was checked."""
+
+
 def canonical_json(value: Any) -> str:
     """One exact text for each value, so equal content always has an equal hash."""
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
@@ -89,7 +93,29 @@ def iter_trace(path: Path) -> Iterator[tuple[TraceEvent, str]]:
         previous = digest
         yield event, digest
     if tail:
-        raise TraceError(f"line {len(lines) + 1}: incomplete, the app probably stopped while writing it")
+        raise UnfinishedLine(f"line {len(lines) + 1}: incomplete, the app probably stopped while writing it")
+
+
+def drop_unfinished_line(path: Path) -> int:
+    """Remove a last line that the app did not finish writing. Returns the number of bytes.
+
+    Such a line never counted: state moves on only after a whole line is on disk. Everything
+    before it must be intact, or nothing is changed.
+    """
+    data = path.read_bytes()
+    tail = len(data) - (data.rfind(b"\n") + 1)
+    if not tail or tail == len(data):
+        return 0
+    try:
+        for _ in iter_trace(path):
+            pass
+    except UnfinishedLine:  # the only problem
+        with open(path, "r+b") as file:
+            file.truncate(len(data) - tail)
+            file.flush()
+            os.fsync(file.fileno())
+        return tail
+    return 0
 
 
 def _apply(state: InvestigationState | None, event: TraceEvent) -> InvestigationState:

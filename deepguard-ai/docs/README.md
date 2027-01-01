@@ -14,6 +14,7 @@ The `docs/` folder contains architectural documentation and developer references
 | [`TOOL_REGISTRY.md`](TOOL_REGISTRY.md) | Tool manifests, approval, fingerprints and the gate (step A3) |
 | [`FORENSIC_TOOLS.md`](FORENSIC_TOOLS.md) | The six forensic tools, what they cannot show, and how to read their evidence (step A4) |
 | [`CLAIM_POLICY.md`](CLAIM_POLICY.md) | What evidence may support, how proposals are checked, and the report (step A5) |
+| [`INVESTIGATION_LOOP.md`](INVESTIGATION_LOOP.md) | The loop, its deterministic planner, limits, failures and recovery (step A6) |
 | [`tool_reports/`](tool_reports/README.md) | Measured hits, misses and false alarms of each tool |
 
 ## Quick Links

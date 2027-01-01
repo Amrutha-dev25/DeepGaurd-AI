@@ -17,6 +17,7 @@ from app.tools.manifest import Id, Manifest, ManifestError, parse_json
 logger = logging.getLogger(__name__)
 
 TOOLS_DIR = Path(__file__).with_name("builtin")
+FILES_BEFORE_SWITCH_OFF = 3
 LOCK_FILE = Path(__file__).with_name("tools.lock")
 
 
@@ -72,6 +73,7 @@ class ToolRegistry:
         self._dir, self._lock_file, self._root = tools_dir, lock_file, code_root
         self._tools: dict[str, ToolCode] = {}
         self.unavailable: dict[str, str] = {}  # tool ID and reason code, for the developer
+        self._failed_on: dict[str, set[str]] = {}
         folders = {p.name for p in tools_dir.iterdir() if p.is_dir() and p.name != "__pycache__"}
         try:
             folders |= {e.tool_id for e in read_lock(lock_file).tools}
@@ -115,10 +117,23 @@ class ToolRegistry:
         return now
 
     def switch_off(self, tool_id: str, code: str) -> None:
-        """Until the next start. health.py uses this. It can only take a tool away."""
+        """Until the next start. health.py and note_run() use this. It can only take a tool away."""
         if self._tools.pop(tool_id, None):
             self.unavailable[tool_id] = code
             logger.error("Tool %s was switched off: %s", tool_id, code)
+
+    def note_run(self, tool_id: str, media_sha256: str, worked: bool) -> None:
+        """Switch a tool off after it failed on several different files in a row.
+
+        Different files, because one harmful file must not take a tool away from everybody.
+        """
+        if worked:
+            self._failed_on.pop(tool_id, None)
+            return
+        failed = self._failed_on.setdefault(tool_id, set())
+        failed.add(media_sha256)
+        if len(failed) >= FILES_BEFORE_SWITCH_OFF:
+            self.switch_off(tool_id, "keeps_failing")
 
     def available(self, media_type: str | None = None, category: str | None = None) -> tuple[Manifest, ...]:
         """Tools found usable at startup, sorted by ID. The gate checks again before a run."""

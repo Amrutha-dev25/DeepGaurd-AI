@@ -10,6 +10,7 @@ from typing import Annotated, Literal
 
 from pydantic import (
     AfterValidator,
+    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
@@ -156,6 +157,7 @@ class Objective(Record):
     question: Text
     source: Annotated[FromStatement | FromFact | FromEvidence, Field(discriminator="type")]
     check: PropertyCheck | None = None
+    conflicts_with: tuple[ObjectiveId, ...] = ()  # earlier objectives that cannot be true together with this one
 
     @model_validator(mode="after")
     def _only_a_measurable_property_has_a_check(self) -> "Objective":
@@ -439,6 +441,44 @@ class ModelCall(Record):
     error: ErrorInfo | None = None
 
 
+class Limits(Record):
+    """What one investigation may use. Code enforces it: see limits.py."""
+
+    tool_calls: Annotated[int, Field(ge=1, strict=True)]
+    planner_calls: Annotated[int, Field(ge=1, strict=True)]
+    seconds: Annotated[int, Field(ge=1, strict=True)]
+    tool_seconds: Annotated[int, Field(ge=1, strict=True)]
+    tool_memory_mb: Annotated[int, Field(ge=128, strict=True)]
+
+
+class LoopRun(Record):
+    """The loop started or continued a case."""
+
+    loop_version: Name
+    policy_version: Name
+    limits: Limits
+    tools: tuple[ToolRef, ...] = ()  # usable for this file at this moment
+    dropped_bytes: Count = 0  # an unfinished last line that was removed after a crash
+
+
+class PlannerCall(Record):
+    """One question to the investigator. Its text is not kept, only hashes of both sides."""
+
+    planner: Actor
+    outcome: Literal["accepted", "rejected", "unavailable"]
+    input_sha256: Sha256
+    output_sha256: Sha256 | None = None
+    duration_ms: Count
+    opened: Name | None = None  # a tool or category whose details were asked for
+    error: ErrorInfo | None = None
+
+    @model_validator(mode="after")
+    def _error_exactly_when_not_accepted(self) -> "PlannerCall":
+        if (self.outcome == "accepted") == (self.error is not None):
+            raise ValueError("a call needs an error if, and only if, it was not accepted")
+        return self
+
+
 class InvestigationState(Record):
     """Computed from the trace by transitions.apply_event. Never edited directly."""
 
@@ -454,6 +494,10 @@ class InvestigationState(Record):
     findings: tuple[Finding, ...] = ()
     validations: tuple[Validation, ...] = ()
     model_calls: tuple[ModelCall, ...] = ()
+    runs: tuple[LoopRun, ...] = ()
+    planner_calls: tuple[PlannerCall, ...] = ()
+    active_ms: Count = 0  # time of the investigation, without the time in which the app did not work on it
+    last_at: AwareDatetime | None = None
     stop: Stop | None = None
     report: Report | None = None
     failure: ErrorInfo | None = None

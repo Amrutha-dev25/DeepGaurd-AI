@@ -101,6 +101,29 @@ def test_tools_run_only_behind_the_gate():
     assert not {name for name in users if "execute" in _calls(MODULES[name])}
 
 
+def test_the_loop_and_the_investigators_name_no_tool():
+    """A new tool must not need a change there. What a tool can answer is in policy.py."""
+    tools = {p.parent.name for p in (APP / "tools" / "builtin").glob("*/manifest.json")}
+    assert len(tools) >= 6
+    paths = [APP / "investigation" / "loop.py", APP / "investigation" / "limits.py",
+             *(APP / "investigation" / "investigators").glob("*.py")]
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        assert not [t for t in tools if t in text], path.name
+
+
+def test_an_investigator_cannot_reach_files_tools_or_the_network():
+    """It gets a briefing and returns text. So nothing else may be imported there."""
+    allowed = {"collections.abc", "dataclasses", "json", "math", "re", "typing", "pydantic", "app.investigation.models",
+               "app.investigation.policy", "app.investigation.investigators.base"}
+    for path in (APP / "investigation" / "investigators").glob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            names = [a.name for a in node.names] if isinstance(node, ast.Import) else (
+                [node.module] if isinstance(node, ast.ImportFrom) else [])
+            assert set(names) <= allowed, path.name
+        assert not {"open", "exec", "eval", "__import__", "compile"} & (_calls(path) - {"compile"}), path.name
+
+
 def test_only_built_in_tools_use_other_packages():
     for name, path in MODULES.items():
         if name.startswith("app.tools") and not name.startswith("app.tools.builtin."):

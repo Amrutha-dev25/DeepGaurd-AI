@@ -2,7 +2,7 @@
 
 This page describes the system that runs today, behind `POST /api/analyze`.
 
-A new investigation system is being built beside it in small steps. **No route uses it yet, and it contains no agent.**
+A new investigation system is being built beside it in small steps. **No route uses it yet, and it contains no AI.** Its investigation loop is driven by a deterministic planner; a local model comes in Stage B. It is not approved for public use.
 
 | Step | Content | State |
 |---|---|---|
@@ -10,8 +10,8 @@ A new investigation system is being built beside it in small steps. **No route u
 | A2 | Intake and case storage: [CASE_STORAGE.md](CASE_STORAGE.md). Isolated tool runner: [TOOL_RUNNER.md](TOOL_RUNNER.md) | Done |
 | A3 | Tool manifests, registry, approval, gate: [TOOL_REGISTRY.md](TOOL_REGISTRY.md) | Done |
 | A4 | Six forensic tools: [FORENSIC_TOOLS.md](FORENSIC_TOOLS.md) | Done. Five are approved, `scan_timeline` is not |
-| A5 | Claim policy, validator and report: [CLAIM_POLICY.md](CLAIM_POLICY.md) | Done, awaiting review |
-| A6 | Investigation loop, limits, recovery | Not started |
+| A5 | Claim policy, validator and report: [CLAIM_POLICY.md](CLAIM_POLICY.md) | Done |
+| A6 | Investigation loop with a deterministic planner, limits, recovery: [INVESTIGATION_LOOP.md](INVESTIGATION_LOOP.md) | Done, awaiting review |
 | A7 | API, scheduled deletion, hardened Linux container | Not started |
 | B | Local model that makes the investigation decisions | Not started |
 

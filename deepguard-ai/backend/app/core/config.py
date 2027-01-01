@@ -3,7 +3,7 @@
 import os
 from pathlib import Path
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # .env lives at project root (docker-compose auto-loads it).
@@ -114,6 +114,12 @@ class Settings(BaseSettings):
     case_storage_dir: str = ""  # empty: backend/data/cases
     case_retention_days: int = 7
     max_video_seconds: int = 300
+    # Limits of one investigation. First guesses, to be changed after timing them.
+    investigation_tool_calls: int = Field(default=10, ge=1)
+    investigation_planner_calls: int = Field(default=14, ge=1)
+    investigation_seconds: int = Field(default=300, ge=1)
+    investigation_tool_seconds: int = Field(default=30, ge=1)
+    investigation_tool_memory_mb: int = Field(default=2048, ge=128)
 
     # ── Preprocessing ────────────────────────────────────────────────────
     image_target_size: int = 384

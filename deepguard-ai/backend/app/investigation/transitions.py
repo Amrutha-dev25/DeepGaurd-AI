@@ -55,8 +55,20 @@ def _model_called(state, p: ev.ModelCalled, _):
     return {"model_calls": (*state.model_calls, p.call)}
 
 
+def _loop_started(state, p: ev.LoopStarted, _):
+    _require(state.open_action is None, "a tool call is still open")
+    return {"runs": (*state.runs, p.run)}
+
+
+def _planner_answered(state, p: ev.PlannerAnswered, _):
+    _require(state.open_action is None, "a tool call is still open")
+    _require(p.call.planner == state.controller, "this investigator is not in control")
+    return {"planner_calls": (*state.planner_calls, p.call)}
+
+
 def _objective_added(state, p: ev.ObjectiveAdded, _):
     _new_id(p.objective.objective_id, "obj", len(state.objectives))
+    _require(set(p.objective.conflicts_with) <= _objective_ids(state), "it conflicts with an unknown objective")
     match p.objective.source:
         case FromStatement(index=index, quote=quote):
             _require(index < len(state.input.statements), "the quoted statement does not exist")
@@ -204,6 +216,8 @@ _AFTER = (Phase.STOPPED,)
 _HANDLERS: dict[type, tuple[tuple[Phase, ...], Callable[..., dict]]] = {
     ev.ControlChanged: (_DURING, _control_changed),
     ev.ModelCalled: (_DURING, _model_called),
+    ev.LoopStarted: (_DURING, _loop_started),
+    ev.PlannerAnswered: (_DURING, _planner_answered),
     ev.ObjectiveAdded: (_DURING, _objective_added),
     ev.PlanSet: (_DURING, _plan_set),
     ev.ToolRequested: (_DURING, _tool_requested),
@@ -228,7 +242,8 @@ def apply_event(state: InvestigationState | None, event: ev.TraceEvent) -> Inves
         _require(isinstance(payload, ev.CaseOpened), "a trace must begin with case_opened")
         _require(event.seq == 1, "the first event must have number 1")
         return InvestigationState(
-            case_id=event.case_id, input=payload.input, controller=payload.controller, last_seq=1)
+            case_id=event.case_id, input=payload.input, controller=payload.controller, last_seq=1,
+            last_at=event.at)
 
     _require(not isinstance(payload, ev.CaseOpened), "the case is already open")
     _require(event.case_id == state.case_id, "the event belongs to another case")
@@ -238,4 +253,8 @@ def apply_event(state: InvestigationState | None, event: ev.TraceEvent) -> Inves
     if kind is not ActorKind.CODE:
         # Nobody else may decide, so a rescue by the rules can never go unnoticed.
         _require(event.actor == state.controller, f"{event.actor.name} is not in control of this case")
-    return state.model_copy(update={**handler(state, payload, event.actor), "last_seq": event.seq})
+    # The pause before the loop starts or continues is not part of the investigation. Clocks can also jump back.
+    passed = 0 if isinstance(payload, ev.LoopStarted) else max(0, round((event.at - state.last_at).total_seconds() * 1000))
+    return state.model_copy(update={
+        **handler(state, payload, event.actor), "last_seq": event.seq, "last_at": event.at,
+        "active_ms": state.active_ms + passed})

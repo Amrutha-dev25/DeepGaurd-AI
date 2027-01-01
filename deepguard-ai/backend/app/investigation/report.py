@@ -100,6 +100,7 @@ class ObjectiveReport(Record):
     proposition: str  # what the status refers to
     label: Literal["observed", "inferred", "needs_outside_context", "needs_more_evidence"]
     asked_because: str
+    conflicts_with: tuple[str, ...]  # objectives that cannot be true together with it, by the investigator
     user_words: str | None
     status: ClaimStatus
     wording: str
@@ -158,6 +159,7 @@ class CaseReport(Record):
     measured_at_intake: dict[str, JsonValue]
     mode: InputMode
     statements: tuple[str, ...]  # the user's own words
+    conducted: str  # by whom, in plain words
     overall: OverallResult
     summary: str
     objectives: tuple[ObjectiveReport, ...]
@@ -226,6 +228,21 @@ def _label(status: ClaimStatus, reason: UnresolvedReason | None, statements: tup
     return "observed" if any(s.label == "observed" for s in statements) else "inferred"
 
 
+def _conducted(events: list[ev.TraceEvent]) -> str:
+    """Never lets the rules pass for a model."""
+    opened = events[0].payload.controller
+    took_over = next((e for e in events if isinstance(e.payload, ev.ControlChanged)
+                      and e.payload.controller.kind is not opened.kind), None)
+    if opened.kind is ActorKind.RULES:
+        return "Rule-based investigation. The AI agent was not used."
+    name = f"{opened.name} {opened.version}"
+    if not took_over:
+        return f"Investigated by the model {name}."
+    if not any(e.actor.kind is ActorKind.MODEL for e in events):
+        return f"Rule-based investigation in degraded mode. The model {name} gave no usable answer."
+    return f"Degraded mode: started by the model {name}. Rules, not a model, took over at event {took_over.seq}."
+
+
 def _deciders(events: list[ev.TraceEvent]) -> tuple[Decider, ...]:
     found = []
     for kind in ActorKind:
@@ -292,6 +309,7 @@ def build_report(trace_path: Path) -> CaseReport:
             PROPOSITIONS[objective.kind])
         objectives.append(ObjectiveReport(
             objective_id=objective.objective_id, kind=objective.kind, proposition=proposition, asked_because=because,
+            conflicts_with=objective.conflicts_with,
             label=_label(outcome.status, reason, _statements(review.evidence, Relation.SUPPORTS, Relation.CONTRADICTS)),
             user_words=words, status=outcome.status, wording=_wording(objective, outcome.status), reason=reason,
             reason_text=REASONS[reason] if reason else None,
@@ -312,6 +330,7 @@ def build_report(trace_path: Path) -> CaseReport:
         case_id=state.case_id, media_sha256=state.input.media.sha256, media_type=state.input.media.media_type,
         size_bytes=state.input.media.size_bytes, measured_at_intake=state.input.media.facts, mode=state.input.mode,
         statements=state.input.statements, overall=done.overall, summary=done.summary, objectives=tuple(objectives),
+        conducted=_conducted(events),
         other_signs=tuple(_statement(s.statement, s.evidence_id, s.strength) for s in done.other_signs),
         evidence=evidence,
         tools=tuple(ToolUse(
@@ -369,7 +388,7 @@ def _cited(statements: Iterable[Statement]) -> list[str]:
 
 
 def to_markdown(report: CaseReport) -> str:
-    out = [f"# {_LABELS[report.overall]}", "", report.summary, "", f"Case `{report.case_id}`, file SHA-256 "
+    out = [f"# {_LABELS[report.overall]}", "", report.summary, "", report.conducted, "", f"Case `{report.case_id}`, file SHA-256 "
            f"`{report.media_sha256}`, {report.media_type}, {report.size_bytes:,} bytes."]
     if report.statements:
         out += ["", "## What the user said", "", *(f"- {_quoted(s)}" for s in report.statements)]
@@ -378,6 +397,7 @@ def to_markdown(report: CaseReport) -> str:
         out += ["", f"### {o.objective_id}: {o.status.upper()}", "", f"Status refers to: **{o.proposition}**", "",
                 f"- {o.label.replace('_', ' ').capitalize()}. {o.wording}"]
         out += [f"- User's words: {_quoted(o.user_words)}"] if o.user_words else [f"- {o.asked_because}"]
+        out += [f"- Cannot be true together with: {', '.join(o.conflicts_with)}"] if o.conflicts_with else []
         out += [f"- Why unresolved: {o.reason_text}"] if o.reason_text else []
         out += [f"- The policy would allow: '{o.policy_would_allow}'"] if o.policy_would_allow else []
         out += [f"- Confidence: {o.confidence}"] if o.confidence else []

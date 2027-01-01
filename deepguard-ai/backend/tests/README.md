@@ -15,6 +15,7 @@ tests/
 │   ├── test_validator.py             Forged evidence, lowered findings, the four results
 │   ├── test_case_report.py           Citations, hostile text, wording
 │   ├── test_evidence_records.py      Every required field, exact links, replay, tampering
+│   ├── test_rules_investigator.py    How claims and facts become objectives
 │   ├── claim_cases.py                Scripted cases for these four (no model or tool runs)
 │   ├── runner_tools.py               Small tools that misbehave on purpose, for the runner tests
 │   ├── test_file_parts.py            Reading file parts, also damaged ones
@@ -37,6 +38,8 @@ tests/
 │   ├── test_tool_health.py           All six through approval, gate and evidence; health check
 │   ├── test_tool_gate.py             Unapproved, changed or misused tools never run
 │   ├── test_claims_with_real_tools.py  From a real file to a report; only the investigator is scripted
+│   ├── test_loop.py                  The loop: modes, reactions, hostile planners, limits, crashes at every event
+│   ├── loop_cases.py                 Scripted planners and tool results for it. A simulation, no AI
 │   ├── test_investigation_cases.py   Intake, case storage, recorded and interrupted tool runs
 │   └── e2e/                          Starts a local server and uploads files
 ├── live/                  Never collected by pytest: needs keys or a running server
