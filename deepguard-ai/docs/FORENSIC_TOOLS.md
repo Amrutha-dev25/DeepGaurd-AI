@@ -39,7 +39,7 @@ Reports: [tool_reports/](tool_reports/README.md). Read them before you approve a
 
 **Do not approve `scan_timeline` 1.0.0.** It mistakes quiet scenes for freezes, and calls a damaged video completely examined. A version 2 with new tuning and final videos is needed. [Its report](tool_reports/scan_timeline-1.0.0.md) lists the faults and what version 2 needs.
 
-"Tested" in a manifest means only that such a report exists. **All evidence stays `weak`**, whatever the numbers are. The claim policy of step A5 decides what evidence may support.
+"Tested" in a manifest means only that such a report exists. **All evidence stays `weak`**, whatever the numbers are. The [claim policy](CLAIM_POLICY.md) decides what evidence may support.
 
 ## Normal files that look suspicious
 

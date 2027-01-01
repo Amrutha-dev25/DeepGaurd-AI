@@ -14,6 +14,10 @@ from pydantic import (
     ConfigDict,
     Field,
     JsonValue,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
+    StrictStr,
     model_validator,
 )
 
@@ -127,11 +131,37 @@ class FromEvidence(Record):
     evidence_id: EvidenceId
 
 
+class Comparison(StrEnum):
+    EQUALS = "equals"
+    AT_LEAST = "at_least"
+    AT_MOST = "at_most"
+
+
+class PropertyCheck(Record):
+    """A comparison that code can run on evidence, such as frame_count equals 900.
+
+    `value_name` is an open string: any value that a tool measures can be checked.
+    """
+
+    value_name: Name
+    comparison: Comparison
+    expected: StrictBool | StrictInt | StrictFloat | Annotated[StrictStr, Field(max_length=100)]
+
+
 class Objective(Record):
+    """`check` is set before the finding, so a finding cannot pick its own test afterwards."""
+
     objective_id: ObjectiveId
     kind: ObjectiveKind
     question: Text
     source: Annotated[FromStatement | FromFact | FromEvidence, Field(discriminator="type")]
+    check: PropertyCheck | None = None
+
+    @model_validator(mode="after")
+    def _only_a_measurable_property_has_a_check(self) -> "Objective":
+        if self.check and self.kind is not ObjectiveKind.MEASURABLE_PROPERTY:
+            raise ValueError("only a 'measurable_property' objective can have a check")
+        return self
 
 
 class PlanStep(Record):
@@ -209,7 +239,11 @@ class CalibratedConfidence(Record):
 
 
 class Evidence(Record):
+    """The exact arguments and times are in the trace events of `action_id`, and nowhere else.
+    report.evidence_records() joins them."""
+
     evidence_id: EvidenceId
+    case_id: CaseId | None = None  # None only in traces from before step A5. Such evidence is not accepted
     action_id: ActionId
     tool: ToolRef
     media_sha256: Sha256
@@ -276,11 +310,23 @@ class Finding(Record):
         return self
 
 
+class UnresolvedReason(StrEnum):
+    NO_RELEVANT_EVIDENCE = "no_relevant_evidence"
+    WEAK_EVIDENCE_ONLY = "weak_evidence_only"
+    CONFLICTING_EVIDENCE = "conflicting_evidence"
+    TOOL_UNAVAILABLE = "tool_unavailable"
+    OUTSIDE_CONTEXT = "outside_context"
+    LIMIT_REACHED = "limit_reached"
+    INSUFFICIENT_MEASUREMENT = "insufficient_measurement"
+    NOT_CONCLUDED = "not_concluded"  # see Review.policy_would_allow
+
+
 class Validation(Record):
     finding_id: FindingId
     final_status: ClaimStatus
     policy_version: Name
     reasons: tuple[Text, ...] = ()
+    unresolved_reason: UnresolvedReason | None = None
 
 
 class StopReason(StrEnum):
@@ -311,11 +357,63 @@ class Outcome(Record):
     finding_id: FindingId | None = None
 
 
+class EvidenceCheck(Record):
+    """Whether code accepts an evidence record. `problem` says why not."""
+
+    evidence_id: EvidenceId
+    problem: Name | None = None
+
+
+class WeighedEvidence(Record):
+    """What one record shows about one objective, read by code from its values."""
+
+    evidence_id: EvidenceId
+    relation: Relation
+    proposed: Relation | None = None  # what the investigator said about it
+    strength: EvidenceStrength
+    counted: bool = False  # the investigator used it, and code reads it the same way
+    statement: Text
+
+
+class Review(Record):
+    """Code's view of one objective."""
+
+    objective_id: ObjectiveId
+    unresolved_reason: UnresolvedReason | None = None
+    policy_would_allow: ClaimStatus | None = None  # with NOT_CONCLUDED: what the investigator did not conclude
+    confidence: Text | None = None
+    evidence: tuple[WeighedEvidence, ...] = ()
+
+
+class Sign(Record):
+    """A sign of alteration in evidence that no objective asked about."""
+
+    kind: ObjectiveKind
+    evidence_id: EvidenceId
+    strength: EvidenceStrength
+    statement: Text
+
+
+class Gap(Record):
+    """An applicable kind of check that was not completed."""
+
+    kind: ObjectiveKind
+    explanation: Text
+
+
 class Report(Record):
+    """Everything code decided at the end. Kept in the trace, so that a later change of the
+    policy or of a tool's approval cannot change a finished case."""
+
     overall: OverallResult
     outcomes: tuple[Outcome, ...]
     not_investigated: tuple[ObjectiveKind, ...] = ()
     summary: Statement
+    policy_version: Name | None = None
+    evidence_checks: tuple[EvidenceCheck, ...] = ()
+    reviews: tuple[Review, ...] = ()
+    other_signs: tuple[Sign, ...] = ()
+    gaps: tuple[Gap, ...] = ()
 
 
 # ── The whole case ───────────────────────────────────────────────────

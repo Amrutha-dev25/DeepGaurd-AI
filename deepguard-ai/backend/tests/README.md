@@ -11,6 +11,11 @@ tests/
 │   ├── test_investigation_state.py   Records, and which steps a case may take
 │   ├── test_investigation_trace.py   Trace format, integrity, replay
 │   ├── investigation_cases.py        A scripted case for both (no model or tool runs)
+│   ├── test_claim_policy.py          Statuses, strength, readings of tool values, checks
+│   ├── test_validator.py             Forged evidence, lowered findings, the four results
+│   ├── test_case_report.py           Citations, hostile text, wording
+│   ├── test_evidence_records.py      Every required field, exact links, replay, tampering
+│   ├── claim_cases.py                Scripted cases for these four (no model or tool runs)
 │   ├── runner_tools.py               Small tools that misbehave on purpose, for the runner tests
 │   ├── test_file_parts.py            Reading file parts, also damaged ones
 │   ├── test_tool_measurement.py      The measuring script in evaluation/tools/
@@ -31,6 +36,7 @@ tests/
 │   ├── test_forensic_tools_video.py  The same for video tools
 │   ├── test_tool_health.py           All six through approval, gate and evidence; health check
 │   ├── test_tool_gate.py             Unapproved, changed or misused tools never run
+│   ├── test_claims_with_real_tools.py  From a real file to a report; only the investigator is scripted
 │   ├── test_investigation_cases.py   Intake, case storage, recorded and interrupted tool runs
 │   └── e2e/                          Starts a local server and uploads files
 ├── live/                  Never collected by pytest: needs keys or a running server

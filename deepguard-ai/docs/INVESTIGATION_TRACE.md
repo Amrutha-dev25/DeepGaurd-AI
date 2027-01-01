@@ -55,12 +55,12 @@ Every event names an actor: its kind, name and version.
 - Every objective names its source: the user's exact words, a fact from intake, or earlier evidence.
 - A plan must exist before the first tool call. A revised plan names the tool call that caused it.
 - One tool call is open at a time.
-- Evidence must match the tool, version and file of the call that produced it.
+- Evidence must match the case, tool, version and file of the call that produced it.
 - A supported or contradicted finding must cite evidence that exists.
 - Validation may keep a status or lower it to `unresolved`. It can never raise one.
 - The report must match the validated findings exactly. There is no "authentic" result.
 
-These are structural rules. Whether evidence is *strong enough* for a claim is decided by the claim policy, which comes in step A5.
+These are structural rules. Whether evidence is *strong enough* for a claim is decided by the [claim policy](CLAIM_POLICY.md).
 
 ## The file
 
@@ -117,5 +117,5 @@ state = replay(path, expected_head=saved_head)
 ## Not done yet
 
 - Repairing an unfinished last line. It is reported, and the events before it stay readable, but such a case cannot be continued yet (A6). `TraceRecorder.resume()` continues a trace that is complete.
-- The claim policy (A5), limits and the loop (A6), API access (A7).
+- Limits and the loop (A6), API access (A7).
 - One recorder is for one thread. Two processes must not share a case.
