@@ -147,6 +147,32 @@ test('files the backend would refuse are stopped before upload', async ({ page }
   expect(requests).toBe(0);
 });
 
+test('external services: nothing is ticked, each tick counts alone and for one file only', async ({ page }) => {
+  const sent: string[] = [];
+  await page.route('**/api/analyze', (route) => {
+    const body = route.request().postDataBuffer()?.toString('latin1') ?? '';
+    sent.push(body.match(/name="external_services"\r\n\r\n(.*?)\r\n/)?.[1] ?? 'missing');
+    return route.fulfill({ json: { verdict: 'inconclusive', confidence: 0 }, headers: { 'access-control-allow-origin': '*' } });
+  });
+  await openWorkbench(page);
+  const boxes = page.locator('#external-services input[type="checkbox"]');
+  await expect(boxes).toHaveCount(5);
+  for (const box of await boxes.all()) await expect(box).not.toBeChecked();
+  await expect(page.locator('#external-services')).toContainText('Output of other services also sent: Yes.');
+
+  await upload(page, IMAGE);
+  await expect(reportPanel(page)).toBeVisible();
+  await page.getByLabel('Send to Groq').check();
+  await expect(page.locator('#external-services input:checked')).toHaveCount(1);
+  await page.getByLabel('Send to Sightengine').check();
+  await page.getByLabel('Send to Groq').uncheck();
+  await upload(page, IMAGE);
+  await expect(page.locator('#external-services input:checked')).toHaveCount(0);
+  await expect(reportPanel(page)).toBeVisible();
+  await upload(page, IMAGE);
+  await expect.poll(() => sent).toEqual(['', 'sightengine', '']);
+});
+
 test('the contact form says it cannot send, and never claims success', async ({ page }) => {
   await page.goto('/');
   await page.click('#nav-link-contact');

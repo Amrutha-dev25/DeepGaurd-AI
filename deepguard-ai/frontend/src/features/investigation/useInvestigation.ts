@@ -38,7 +38,7 @@ export function useInvestigation() {
     animate(2, 25, 100, () => setIsScanning(false));
   }, [animate]);
 
-  const analyze = async (file: File) => {
+  const analyze = async (file: File, externalServices: readonly string[]) => {
     if (isScanning) return;
     if (report) URL.revokeObjectURL(report.url);
     setReport(null);
@@ -46,7 +46,7 @@ export function useInvestigation() {
     setIsScanning(true);
     animate(3, 200, 90);
     try {
-      setReport(await analyzeMedia(file));
+      setReport(await analyzeMedia(file, externalServices));
       replayScan();
     } catch (err) {
       console.error('Analysis failed:', err);

@@ -6,11 +6,15 @@ and the video-specific pipeline stages (temporal, optical flow).
 
 import json
 import logging
+import os
 
 import httpx
 import pytest
 
 logger = logging.getLogger(__name__)
+
+# Empty unless you name services, so these tests send nothing by themselves, whatever keys are set.
+LIVE_CONSENT = {"external_services": os.environ.get("LIVE_TEST_SERVICES", "")}
 
 
 class TestRealVideoAPI:
@@ -25,6 +29,7 @@ class TestRealVideoAPI:
         response = httpx.post(
             f"{e2e_server}/api/analyze",
             files={"file": ("e2e_test.mp4", test_mp4_bytes, "video/mp4")},
+            data=LIVE_CONSENT,
             timeout=180,
         )
         assert response.status_code == 200, f"API returned {response.status_code}: {response.text[:500]}"
@@ -42,6 +47,7 @@ class TestRealVideoAPI:
         response = httpx.post(
             f"{e2e_server}/api/analyze",
             files={"file": ("temporal.mp4", test_mp4_bytes, "video/mp4")},
+            data=LIVE_CONSENT,
             timeout=180,
         )
         assert response.status_code == 200
@@ -58,6 +64,7 @@ class TestRealVideoAPI:
         response = httpx.post(
             f"{e2e_server}/api/analyze",
             files={"file": ("diag_video.mp4", test_mp4_bytes, "video/mp4")},
+            data=LIVE_CONSENT,
             timeout=180,
         )
         assert response.status_code == 200
@@ -73,6 +80,7 @@ class TestRealVideoAPI:
         response = httpx.post(
             f"{e2e_server}/api/analyze",
             files={"file": ("summary.mp4", test_mp4_bytes, "video/mp4")},
+            data=LIVE_CONSENT,
             timeout=180,
         )
         assert response.status_code == 200

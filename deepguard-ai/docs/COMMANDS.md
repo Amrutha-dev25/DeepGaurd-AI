@@ -117,6 +117,12 @@ curl -X POST http://localhost:8000/api/analyze -F "file=@/path/to/image.jpg"
 
 Uploads an image file to the `/api/analyze` endpoint (defined in `backend/app/api/routes.py`). Returns a JSON response with moderation analysis results. Replace `/path/to/image.jpg` with the actual path to an image file.
 
+Nothing is sent to external services. To allow some for this file, name them:
+
+```
+curl -X POST http://localhost:8000/api/analyze -F "file=@/path/to/image.jpg" -F "external_services=sightengine,groq"
+```
+
 ---
 
 ## Running Tests
@@ -311,6 +317,7 @@ Add values for:
 
 | Variable | Required for |
 |---|---|
+| `SIGHTENGINE_ENABLED` | `true` to switch Sightengine on. Off by default |
 | `SIGHTENGINE_API_USER` | Image moderation via SightEngine |
 | `SIGHTENGINE_API_SECRET` | Image moderation via SightEngine |
 | `GROQ_API_KEY` | LLM-powered analysis via Groq |

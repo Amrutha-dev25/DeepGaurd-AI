@@ -8,6 +8,7 @@ To use real keys on purpose: set RUN_LIVE_TESTS=1.
 """
 
 import os
+from contextvars import ContextVar
 from pathlib import Path
 
 import pytest
@@ -59,10 +60,18 @@ def jpg(tmp_path) -> Path:
 
 @pytest.fixture
 def online(monkeypatch):
-    """Allow provider calls in this test, with no keys until the test sets them."""
+    """Allow provider calls in this test, with no keys until the test sets them.
+
+    Calls outside a request have the user's consent for every service. run_pipeline() and the
+    API take consent for themselves, so tests that use those have to name the services.
+    """
+    from app.core import consent
     from app.core.config import settings
     from app.llm import provider_factory as pf
 
     monkeypatch.setattr(settings, "offline_mode", False)
+    monkeypatch.setattr(settings, "sightengine_enabled", True)
     monkeypatch.setattr(pf, "_nvidia_key", "")
+    everyone = ContextVar("external_services", default=frozenset(consent.ExternalService))
+    monkeypatch.setattr(consent, "_permitted", everyone)
     return lambda **values: [monkeypatch.setattr(settings, k, v) for k, v in values.items()]

@@ -34,8 +34,8 @@ from app.investigator.supervisor_agent import (
 from app.llm.agent_runner import run_agent_safe
 from app.llm.json_output import extract_json, extract_supervisor_json
 from app.llm.provider_factory import (
-    model_usable,
-    sightengine_usable,
+    model_permitted,
+    sightengine_permitted,
     vision_fallback_usable,
 )
 
@@ -117,7 +117,7 @@ async def run_analysis_with_fallback(
     state.reasoning_log = []
 
     # ── Sightengine REST API ──────────────────────────────────────
-    sightengine_was_configured = sightengine_usable()
+    sightengine_was_configured = sightengine_permitted()
     se_images = analysis_frames if analysis_frames else ([image_for_analysis] if image_for_analysis else None)
     logger.info("SIGHTENGINE CHECK: sightengine_was_configured=%s se_images=%s",
                 sightengine_was_configured,
@@ -154,7 +154,7 @@ async def run_analysis_with_fallback(
             logger.warning("Sightengine FAILED: %s", str(exc).split('\n')[0][:200])
             print(f"\n=== SIGHTENGINE FAILED (will still enter supervisor loop) ===")
     else:
-        logger.info("Sightengine not configured or no image (configured=%s se_images=%s)",
+        logger.info("Sightengine not configured, not allowed for this request, or no image (configured=%s se_images=%s)",
                     sightengine_was_configured, bool(se_images))
 
     # ── Sightengine fast path: ≥0.8 confidence → return directly ──
@@ -192,7 +192,7 @@ async def run_analysis_with_fallback(
         )
 
     # ── Nothing that can detect manipulation is available ──────────
-    if sightengine_verdict is None and not vision_fallback_usable():
+    if sightengine_verdict is None and not vision_fallback_usable(model_permitted):
         logger.warning("No detector available — returning an explicit no-result")
         state.reasoning_log.append("No detector available — no authenticity analysis was performed")
         verdict = no_detector_verdict()
@@ -302,7 +302,7 @@ async def run_analysis_with_fallback(
             # One provider's opinion cannot decide a case, so ask an independent one if possible.
             used_sources = {e["source"] for e in state.evidence_table}
             for cap, key in CAPABILITY_TO_AGENT_KEY.items():
-                if evidence_source(cap) not in used_sources and model_usable(model_name_map[key]):
+                if evidence_source(cap) not in used_sources and model_permitted(model_name_map[key]):
                     decision, supervisor_decision["capability"] = "GET_SECOND_OPINION", cap
                     state.reasoning_log.append(f"Round {rounds_completed}: one source only — asking {cap}")
                     break

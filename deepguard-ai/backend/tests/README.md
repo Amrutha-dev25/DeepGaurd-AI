@@ -32,6 +32,8 @@ tests/
 ├── integration/
 │   ├── test_pipeline.py              Whole pipeline without keys
 │   ├── test_verdict.py               Verdict regression tests
+│   ├── test_consent.py               Nothing leaves without consent: services, fallbacks, redirects, parallel uploads
+│   ├── external_stub.py              Stands in for the internet there. The real provider libraries run
 │   ├── test_failures_and_startup.py  Failing providers, startup, API
 │   ├── test_tool_runner.py           Isolated tool processes: limits, failures, blocked access
 │   ├── test_forensic_tools_images.py Known edits and false alarms, image tools
@@ -61,7 +63,7 @@ uv run pytest tests/unit
 uv run pytest tests/integration/test_verdict.py
 ```
 
-Tests run offline. Setting `RUN_LIVE_TESTS=1` lets the pipeline and `e2e/` tests use the keys in `.env`, which spends API quota. Passing offline tests say nothing about detection accuracy.
+Tests run offline. To let the `e2e/` tests use the keys in `.env`, set `RUN_LIVE_TESTS=1` and name the services that may receive the generated test files, for example `LIVE_TEST_SERVICES=sightengine,groq`. That spends API quota. Passing offline tests say nothing about detection accuracy.
 
 ## Evaluation
 

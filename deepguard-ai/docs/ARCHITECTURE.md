@@ -171,6 +171,8 @@ Non-rate-limit errors immediately advance to the next fallback.
 
 ## Evidence Sufficiency Gate & Supervisor Loop
 
+Nothing described here is sent anywhere unless the upload names the service; see [Consent](#consent-for-external-services).
+
 The Analysis Agent's primary detector is the Sightengine REST API. Sightengine's verdict
 passes through an **evidence sufficiency gate** that decides whether to conclude immediately
 or enter the Supervisor-driven investigation loop:
@@ -326,6 +328,23 @@ in a different asyncio context.
 | Prompt content | `investigator/prompts.py` | No file names, EXIF values or server paths go into any prompt | — |
 | Schema | `schema.py` | Router/Agent JSON responses match expected schema | `bool` + error |
 
+## Consent for External Services
+
+`POST /api/analyze` takes `external_services`. `run_pipeline()` keeps it in a context variable that belongs to this one request and is empty everywhere else (`core/consent.py`). Two independent checks use it:
+
+| Service | Before a request is built | When a request is sent |
+|---|---|---|
+| Groq, NVIDIA | `run_agent_safe()` | `GuardedTransport`, given to LiteLLM and the OpenAI library by `GuardedLiteLLMClient` |
+| Gemini | `run_agent_safe()` | `GuardedTransport`, in `GuardedGemini` |
+| Sightengine | `sightengine_permitted()` | `analyze_with_sightengine()` |
+| Tavily | `search_web()` | `_GuardedSession` |
+
+The second check compares scheme, host and port with the fixed address of that service, for every attempt. Redirects are never followed. Every fallback passes both checks for its own provider. `OFFLINE_MODE=true` overrides consent.
+
+`app/llm/__init__.py` also stops LiteLLM from downloading its price list from GitHub at startup. That request contained no data about any file.
+
+`tests/integration/test_consent.py` runs the real libraries against a recorder, and lists the modules that may use the network.
+
 ## Environment Variables (Full Reference)
 
 See `backend/app/core/config.py:Settings` class for the full authoritative list. All are
@@ -333,6 +352,7 @@ loaded from `.env` file via `pydantic-settings`. Key groups:
 
 ```
 # Required
+SIGHTENGINE_ENABLED                            — must be "true" to use Sightengine
 SIGHTENGINE_API_USER, SIGHTENGINE_API_SECRET  — Analysis primary
 GROQ_API_KEY                                   — Router + Report primary
 

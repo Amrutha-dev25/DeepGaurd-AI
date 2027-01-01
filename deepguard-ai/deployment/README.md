@@ -34,6 +34,7 @@ flowchart LR
 
 | Variable | Required | Scope | Description |
 |----------|----------|-------|-------------|
+| `SIGHTENGINE_ENABLED` | Yes | Analysis | `true`, or Sightengine stays off. Each upload must also allow it |
 | `SIGHTENGINE_API_USER` | Yes | Analysis | Sightengine API username |
 | `SIGHTENGINE_API_SECRET` | Yes | Analysis | Sightengine API secret |
 | `GROQ_API_KEY` | Yes | Router + Report | Groq API key (primary LLM) |

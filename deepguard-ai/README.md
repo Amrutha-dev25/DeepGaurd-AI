@@ -248,25 +248,47 @@ The reply names the current mode and which provider stages are configured. It ne
 
 ### Environment Variables
 
-None are required to start. To get real or fake verdicts you need Sightengine, or a vision model plus a supervisor.
+None are required to start. To get real or fake verdicts you need Sightengine, or a vision model plus a supervisor, and each upload has to allow them: see [External services](#external-services).
 
 | Variable | Needed for |
 |---|---|
+| `SIGHTENGINE_ENABLED` | `false` by default. Sightengine is used only if this is `true` |
 | `SIGHTENGINE_API_USER`, `SIGHTENGINE_API_SECRET` | Detection. This is the only actual deepfake detector in the project |
 | `GROQ_API_KEY` | Router, report text, and the text-only supervisor fallback |
 | `PRIMARY_API_KEY`, `FALLBACK1_API_KEY` | NVIDIA vision models (second opinions) |
 | `GOOGLE_API_KEY` | Gemini supervisor and vision fallback |
 | `TAVILY_API_KEY` | Web search in the report agent |
-| `OFFLINE_MODE` | `true` blocks every external call, even when keys are set |
+| `OFFLINE_MODE` | `true` blocks every external call, even when keys are set and an upload allows it |
 | `*_MODEL` | Model for each stage. Defaults are in `backend/app/core/config.py` |
 
 Model names start with `groq/`, `nvidia_nim/` or `gemini`. Any other name is reported at startup and skipped. Providers withdraw models regularly, so an old name in your `.env` can stop working.
+
+### External Services
+
+Nothing about an uploaded file is sent to an external service unless that upload names the service. Keys are not consent.
+
+- In the browser, tick the services before you choose the file. No box is ticked at first, and the ticks are cleared after each file.
+- In the API, send the form field `external_services`, for example `sightengine,groq`. Missing or empty means none. Any other value is refused with status 400.
+
+| Name | Receives | Also receives what other services said |
+|---|---|---|
+| `sightengine` | The original picture file with its hidden data, or up to 5 video frames. Pictures over 2,048 pixels are normally sent as a smaller copy | No |
+| `nvidia` | The original picture file with its hidden data, or one video frame. Also facts about the file, including whether camera, software and date are recorded | Yes |
+| `gemini` | The same as `nvidia` | Yes |
+| `groq` | Facts about the file, such as hashes, measurements and number of faces. Not the picture | Yes |
+| `tavily` | Search words written by the report model. They can describe the picture, and can include hashes, measurements, software names and other technical details | Yes |
+
+**Hidden data:** picture files often contain metadata such as the GPS location, camera details, author and comments. It is not removed before sending. A video file itself is never sent, only frames taken from it.
+
+Consent for one service never covers another, also when the app looks for a replacement. A supervisor (`gemini` or `groq`) is needed for opinions from `nvidia`, and a report model for `tavily`.
+
+Each service can be reached only at its own official HTTPS address, which is fixed in `backend/app/core/consent.py`. Redirects are refused. If an `*_ENDPOINT` setting names another host, such as a model server of your own, its requests are refused and the log says so at startup. System proxy settings are not used for model calls.
 
 ### Offline and Degraded Mode
 
 | Mode | When | What you get |
 |---|---|---|
-| `offline` | No keys, or `OFFLINE_MODE=true` | Hashes, metadata, forensic measurements and images. The verdict is always `inconclusive` with confidence 0 |
+| `offline` | No keys, or `OFFLINE_MODE=true`. In a result also: the upload allowed no configured service | Hashes, metadata, forensic measurements and images. The verdict is always `inconclusive` with confidence 0 |
 | `degraded` | Some providers are missing | Whatever the configured providers can do |
 | `full` | Every stage has a configured provider | The complete pipeline. This checks settings, not whether the keys work |
 
@@ -280,7 +302,7 @@ Model names start with `groq/`, `nvidia_nim/` or `gemini`. Any other name is rep
 | `GET` | `/livez` | Liveness probe |
 | `GET` | `/health/ready` | Readiness check |
 | `GET` | `/readyz` | Readiness probe (alias) |
-| `POST` | `/api/analyze` | Submit media for deepfake analysis |
+| `POST` | `/api/analyze` | Submit media for analysis. Optional form field `external_services` |
 
 ### Running Tests
 
@@ -288,7 +310,7 @@ Model names start with `groq/`, `nvidia_nim/` or `gemini`. Any other name is rep
 uv run pytest
 ```
 
-Tests run offline and ignore the keys in your `.env`. Passing tests do not show that any provider works. Set `RUN_LIVE_TESTS=1` to let the pipeline and end-to-end tests use the keys in your `.env`. That spends API quota.
+Tests run offline and ignore the keys in your `.env`. Passing tests do not show that any provider works. To let the end-to-end tests use the keys in your `.env`, set `RUN_LIVE_TESTS=1` and name the allowed services, for example `LIVE_TEST_SERVICES=sightengine,groq`. That spends API quota.
 
 ---
 

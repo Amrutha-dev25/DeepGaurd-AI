@@ -4,6 +4,8 @@ import { defineConfig } from '@playwright/test';
 const BACKEND_PORT = 8010;
 const FRONTEND_PORT = 5173; // must be an origin the backend allows
 const API_URL = `http://127.0.0.1:${BACKEND_PORT}`;
+// Activating a virtual environment sets VIRTUAL_ENV and puts its `python` first. Without one, uv finds it.
+const PYTHON = process.env.VIRTUAL_ENV ? 'python' : 'uv run python';
 
 export default defineConfig({
   testDir: './tests/e2e',
@@ -16,7 +18,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: `uv run python ../frontend/tests/e2e/offline_backend.py ${BACKEND_PORT}`,
+      command: `${PYTHON} ../frontend/tests/e2e/offline_backend.py ${BACKEND_PORT}`,
       cwd: '../backend',
       url: `${API_URL}/health`,
       timeout: 120_000,

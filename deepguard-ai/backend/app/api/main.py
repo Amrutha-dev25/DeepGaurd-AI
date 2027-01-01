@@ -14,6 +14,7 @@ from app.api.upload_limit import UploadSizeLimit
 from app.core.config import settings
 from app.llm.provider_factory import (
     model_problem,
+    refused_endpoints,
     runtime_status,
     sightengine_usable,
     stage_models,
@@ -47,6 +48,8 @@ def _log_provider_status():
     for stage, models in stage_models().items():
         for model in models:
             logger.info("  %s: %s — %s", stage, model or "(empty)", model_problem(model) or "configured")
+    for name in refused_endpoints():
+        logger.warning("%s is not the service's official address. Requests to it are refused.", name)
     if not settings.offline_mode:
         for model in sorted({m for models in stage_models().values() for m in models}):
             reason = withdrawn_warning(model)

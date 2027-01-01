@@ -10,7 +10,7 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types as genai_types
 
-from app.llm.provider_factory import model_problem
+from app.llm.provider_factory import send_problem
 
 try:
     import litellm
@@ -190,13 +190,13 @@ async def run_agent_safe(
 ) -> tuple[str, bool]:
     """Run an agent with safe error handling. Never raises.
 
-    Providers that cannot work (offline mode, no key, bad model name) are
-    skipped without a network call, and each call is limited to `timeout` seconds.
+    Providers that cannot work (offline mode, no key, bad model name) or that the
+    user has not allowed for this request are skipped without a network call, and each call is limited to `timeout` seconds.
 
     Returns:
         (result_text, succeeded)
     """
-    problem = model_problem(agent.model)
+    problem = send_problem(agent.model)
     if problem:
         logger.info("Skipping '%s': %s", agent.name, problem)
         return "", False

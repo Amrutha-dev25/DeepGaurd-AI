@@ -53,8 +53,8 @@ The browser tests start their own servers on ports 8010 and 5173, so they never 
 
 ## How an upload works
 
-1. `UploadZone` checks the file type and calls `analyze(file)` from `useInvestigation`.
-2. `analysisService` posts it to `POST /api/analyze`.
+1. `UploadZone` checks the file type and calls `analyze(file, services)` from `useInvestigation`. The services are the boxes ticked in `ExternalServicesConsent`, for this file only.
+2. `analysisService` posts both to `POST /api/analyze`.
 3. `analysisMapper` turns the reply into a `MediaReport`.
 4. `InvestigationPage` shows progress, then the report or an error.
 
