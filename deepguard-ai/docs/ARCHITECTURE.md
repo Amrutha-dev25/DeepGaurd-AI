@@ -9,8 +9,8 @@ A new investigation system is being built beside it in small steps. **No route u
 | A1 | Case state, trace, replay: [INVESTIGATION_TRACE.md](INVESTIGATION_TRACE.md) | Done |
 | A2 | Intake and case storage: [CASE_STORAGE.md](CASE_STORAGE.md). Isolated tool runner: [TOOL_RUNNER.md](TOOL_RUNNER.md) | Done |
 | A3 | Tool manifests, registry, approval, gate: [TOOL_REGISTRY.md](TOOL_REGISTRY.md) | Done |
-| A4 | Six forensic tools: [FORENSIC_TOOLS.md](FORENSIC_TOOLS.md) | Done, awaiting review. Each tool needs your approval |
-| A5 | Claim policy and report | Not started |
+| A4 | Six forensic tools: [FORENSIC_TOOLS.md](FORENSIC_TOOLS.md) | Done. Five are approved, `scan_timeline` is not |
+| A5 | Claim policy, validator and report: [CLAIM_POLICY.md](CLAIM_POLICY.md) | Done, awaiting review |
 | A6 | Investigation loop, limits, recovery | Not started |
 | A7 | API, scheduled deletion, hardened Linux container | Not started |
 | B | Local model that makes the investigation decisions | Not started |

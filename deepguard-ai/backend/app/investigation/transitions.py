@@ -116,6 +116,7 @@ def _tool_finished(state, p: ev.ToolFinished, _):
         duration_ms=p.duration_ms, artifacts=p.artifacts, evidence_ids=tuple(e.evidence_id for e in p.evidence))
     for offset, item in enumerate(p.evidence):
         _new_id(item.evidence_id, "ev", len(state.evidence) + offset)
+        _require(item.case_id in (None, state.case_id), "the evidence belongs to another case")
         _require(item.action_id == p.action_id, "the evidence names another tool call")
         _require(item.tool == actions[-1].tool, "the evidence names another tool or version than the one that ran")
         _require(item.media_sha256 == state.input.media.sha256, "the evidence is about another file")
@@ -179,6 +180,15 @@ def _report_completed(state, p: ev.ReportCompleted, _):
     _require(p.report.outcomes == expected_outcomes(state), "the report differs from the validated findings")
     investigated = {o.kind for o in state.objectives}
     _require(not investigated & set(p.report.not_investigated), "an investigated kind is listed as not investigated")
+    if p.report.policy_version:
+        _require([c.evidence_id for c in p.report.evidence_checks] == [e.evidence_id for e in state.evidence],
+                 "the report does not cover each evidence record exactly once")
+        _require([r.objective_id for r in p.report.reviews] == [o.objective_id for o in state.objectives],
+                 "the report does not review each objective exactly once")
+        accepted = {c.evidence_id for c in p.report.evidence_checks if c.problem is None}
+        used = {w.evidence_id for r in p.report.reviews for w in r.evidence} | {
+            s.evidence_id for s in p.report.other_signs}
+        _require(used <= accepted, "the report uses evidence that was not accepted")
     return {"report": p.report, "phase": Phase.COMPLETED}
 
 

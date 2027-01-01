@@ -12,10 +12,10 @@ from app.investigation.models import (
     ArtifactRef,
     ErrorInfo,
     Evidence,
-    EvidenceStrength,
     InvestigationState,
     ToolRef,
 )
+from app.investigation.policy import POLICY
 from app.investigation.storage import SYSTEM, Case
 from app.tools import gate
 from app.tools.contract import RunStatus, ToolOutput, ToolSpec
@@ -30,9 +30,9 @@ def _evidence(case: Case, action_id: str, spec: ToolSpec, tool: ToolRef, output:
     known = len(case.state.evidence)
     return tuple(
         Evidence(
-            evidence_id=f"ev-{known + n}", action_id=action_id, tool=tool, media_sha256=case.state.input.media.sha256,
+            evidence_id=f"ev-{known + n}", case_id=case.case_id, action_id=action_id, tool=tool, media_sha256=case.state.input.media.sha256,
             evidence_type=spec.evidence_type, independence_group=spec.independence_group,
-            strength=EvidenceStrength.WEAK,  # for every tool, until the claim policy of step A5
+            strength=POLICY.strength(spec.tool_id, spec.version),  # never from the tool or a model
             validation_report=spec.validation_report,
             values=item.values, untrusted_text=item.untrusted_text, limits=spec.limits)
         for n, item in enumerate(output.observations, start=1))

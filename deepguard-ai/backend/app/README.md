@@ -41,14 +41,17 @@ app/
 │   ├── evidence.py      Evidence table helpers
 │   ├── prompts.py       Prompt text
 │   └── agent_set.py     Creates the agents
-├── investigation/       New system, steps A1 and A2. Not used by any route yet
+├── investigation/       New system, steps A1, A2 and A5. Not used by any route yet
 │   ├── models.py        Typed records of a case
 │   ├── events.py        Trace events, and who may write each one
 │   ├── transitions.py   apply_event(): the only way state changes
 │   ├── trace.py         Recorder, integrity check, replay
 │   ├── storage.py       CaseStore: private case folders, reopening, deleting
 │   ├── intake.py        open_case(): checks a file and binds it to a new case
-│   └── execution.py     execute_requested(): gate, run, record the outcome
+│   ├── execution.py     execute_requested(): gate, run, record the outcome
+│   ├── policy.py        What evidence may support. Fixed rules
+│   ├── validator.py     conclude(): checks evidence and findings, can only lower them
+│   └── report.py        build_report(): the report of a completed case, from its trace
 ├── tools/               New system, steps A2 to A4
 │   ├── manifest.py      Strict form of a tool's manifest.json
 │   ├── fingerprint.py   Finds and hashes all project code that a tool runs
