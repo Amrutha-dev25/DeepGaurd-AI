@@ -2,7 +2,7 @@
 
 Step A7.1 of the new investigation system: `service.py` in `backend/app/investigation/`. It accepts files, runs a few investigations at a time, continues them after a restart, and deletes what is no longer needed.
 
-> **Nothing starts it yet.** No API route uses it, and the app does not create it at startup: both come with the API, the next step of A7. It has no access control, and it is not approved for public use.
+> The app starts it, and the [investigation API](API.md) is the way to use it. The service itself has no access control: the API does that. It is not approved for public use.
 
 ```python
 service = InvestigationService(CaseStore(), ToolRegistry())
@@ -92,7 +92,7 @@ The report is built from the trace, so it is the same before and after the media
 
 ## Known limits
 
-- **A crash while the first objectives are written can lose some of them.** The planner writes them one after another. If the backend dies between two of them, the planner (A6) does not add the rest. A claim of the user can then stay unexamined, although the stop reason is `enough_evidence`. In the tested cases the overall result became `inconclusive`. A stop that ended in time cannot cause this.
+- A case that loop version 1.1.0 or older left between two objectives stays incomplete. Since 1.1.1 a crash loses none: see [INVESTIGATION_LOOP.md](INVESTIGATION_LOOP.md).
 - A thread cannot be stopped from outside. If the operating system never returns from a file access, that worker stays busy until the backend is restarted.
 - The lock works on a local disk. Network folders were not tested.
 - `/api/analyze` does not use the service. It has no queue, and a file in `backend/app/uploads` stays there if the backend is killed during an analysis.

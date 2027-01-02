@@ -2,7 +2,7 @@
 
 Step A1 of the new investigation system. Step A2 stores and fills these traces. It lives in `backend/app/investigation/`.
 
-No API route uses this yet. The [investigation loop](INVESTIGATION_LOOP.md) (A6) has a deterministic planner and no AI model yet.
+The [investigation loop](INVESTIGATION_LOOP.md) (A6) has a deterministic planner and no AI model yet.
 
 ## The idea
 
@@ -127,5 +127,4 @@ state = replay(path, expected_head=saved_head)
 
 ## Not done yet
 
-- API access (A7).
 - One recorder is for one thread. Two processes must not share a case.

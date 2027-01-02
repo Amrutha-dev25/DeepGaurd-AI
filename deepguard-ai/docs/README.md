@@ -16,6 +16,7 @@ The `docs/` folder contains architectural documentation and developer references
 | [`CLAIM_POLICY.md`](CLAIM_POLICY.md) | What evidence may support, how proposals are checked, and the report (step A5) |
 | [`INVESTIGATION_LOOP.md`](INVESTIGATION_LOOP.md) | The loop, its deterministic planner, limits, failures and recovery (step A6) |
 | [`SERVICE.md`](SERVICE.md) | Queue, limits, cancelling, recovery and deletion of investigations (step A7.1) |
+| [`API.md`](API.md) | The investigation API: endpoints, who may use it, errors (step A7.2) |
 | [`tool_reports/`](tool_reports/README.md) | Measured hits, misses and false alarms of each tool |
 
 ## Quick Links

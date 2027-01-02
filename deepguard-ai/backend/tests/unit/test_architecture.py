@@ -24,7 +24,7 @@ ALLOWED = {
     "investigation": {"core", "media", "tools"},
     "reporting": {"core", "llm"},
     "investigator": {"core", "media", "forensics", "detectors", "llm", "reporting"},
-    "api": {"core", "media", "llm", "investigator"},
+    "api": {"core", "media", "llm", "investigator", "investigation", "tools"},
 }
 
 
@@ -84,6 +84,16 @@ def test_the_trace_format_depends_on_nothing_else(name):
     assert {t.split(".")[1] for t in _app_imports(APP / "investigation" / f"{name}.py")} <= {"investigation"}
     assert not _app_imports(APP / "investigation" / f"{name}.py") & {
         f"app.investigation.{x}" for x in ("storage", "intake", "execution")}
+
+
+def test_the_api_reaches_investigations_only_through_the_service():
+    """It may hand over requests and read answers. It may not run a tool, a loop or open a case."""
+    used = {t for name, path in MODULES.items() if name.startswith("app.api") for t in _app_imports(path)}
+    assert {t for t in used if t.startswith(("app.investigation.", "app.tools"))} == {
+        "app.investigation.service", "app.investigation.storage", "app.investigation.intake", "app.investigation.models",
+        "app.investigation.report", "app.investigation.trace", "app.tools.registry"}
+    assert not {"open_case", "investigate", "execute_requested", "execute", "delete", "artifact_path", "trace_path"} & _calls(
+        APP / "api" / "investigations.py")
 
 
 def _calls(path: Path) -> set[str]:
@@ -184,10 +194,12 @@ def test_long_test_names_are_refused():
         pytest_collection_modifyitems([SimpleNamespace(nodeid=start + "\\x00" * 500)])
 
 
-def test_public_routes_are_unchanged():
+def test_the_public_routes_are_exactly_these():
     from app.api import app
 
     assert {(m, p) for p, methods in app.openapi()["paths"].items() for m in methods} == {
         ("get", "/"), ("get", "/health"), ("get", "/health/ready"), ("get", "/livez"),
         ("get", "/readyz"), ("post", "/api/analyze"),
-    }
+        ("post", "/api/v1/investigations"), ("get", "/api/v1/investigations/{case_id}"),
+        ("post", "/api/v1/investigations/{case_id}/cancel"), ("get", "/api/v1/investigations/{case_id}/report"),
+    }, "there is no way to list cases, on purpose: whoever knows a case ID can read the case"

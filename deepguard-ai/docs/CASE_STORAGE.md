@@ -2,7 +2,7 @@
 
 Step A2 of the new investigation system: `storage.py`, `intake.py` and `execution.py` in `backend/app/investigation/`.
 
-**No API route uses this yet.** `/api/analyze` works as before and stores nothing here. The [investigation loop](INVESTIGATION_LOOP.md) (A6) has a deterministic planner and no AI model yet.
+The [investigation API](API.md) uses this. `/api/analyze` works as before and stores nothing here. The [investigation loop](INVESTIGATION_LOOP.md) (A6) has a deterministic planner and no AI model yet.
 
 ## One case, one folder
 
@@ -74,4 +74,4 @@ If the backend died while writing a line, that unfinished line is removed, and t
 ## Limits
 
 - One backend process per storage folder. The check for "already open" works inside one process only. The [service](SERVICE.md) locks the folder against a second process. Code that uses `CaseStore` directly does not.
-- There is no user account or permission yet. Whoever holds a case ID and can call this code can read the case. Access control belongs to step A7.
+- There are no user accounts. Whoever holds a case ID and may use the [API](API.md) can read the case.

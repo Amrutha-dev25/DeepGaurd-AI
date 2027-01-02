@@ -2,7 +2,7 @@
 
 Step A3 of the new investigation system: `backend/app/tools/`. It decides **which** tools may run. How they run is described in [TOOL_RUNNER.md](TOOL_RUNNER.md).
 
-**A tool works only after you approved it.** The code of the six tools of step A4 is here (see [FORENSIC_TOOLS.md](FORENSIC_TOOLS.md)), but `tools.lock` was delivered empty. The [investigation loop](INVESTIGATION_LOOP.md) (A6) has a deterministic planner and no AI model yet. No API route uses this.
+**A tool works only after you approved it.** The code of the six tools of step A4 is here (see [FORENSIC_TOOLS.md](FORENSIC_TOOLS.md)), but `tools.lock` was delivered empty. The [investigation loop](INVESTIGATION_LOOP.md) (A6) has a deterministic planner and no AI model yet.
 
 ## The rule
 

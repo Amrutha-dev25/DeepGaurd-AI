@@ -28,6 +28,10 @@ if not LIVE:
         os.environ[_name] = ""
 
 
+# Many tests start the app. They must not open, continue or delete the developer's own cases.
+# test_investigation_api.py switches the service on, with a folder of its own.
+os.environ["INVESTIGATIONS_ENABLED"] = "false"
+
 LONGEST_TEST_NAME = 250
 
 

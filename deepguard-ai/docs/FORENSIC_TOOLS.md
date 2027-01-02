@@ -1,6 +1,6 @@
 # The six forensic tools
 
-Step A4 of the new investigation system: `backend/app/tools/builtin/`. **Each tool must be approved by you before it can run**: see [TOOL_REGISTRY.md](TOOL_REGISTRY.md). No API route uses them yet. The [investigation loop](INVESTIGATION_LOOP.md) chooses among them.
+Step A4 of the new investigation system: `backend/app/tools/builtin/`. **Each tool must be approved by you before it can run**: see [TOOL_REGISTRY.md](TOOL_REGISTRY.md). The [investigation API](API.md) is the way to use them. The [investigation loop](INVESTIGATION_LOOP.md) chooses among them.
 
 They use only code in this project, OpenCV and NumPy. No network, no paid service, no trained model.
 

@@ -6,7 +6,7 @@ The queue is only a list of case IDs in memory. What is really known about a cas
 trace, so after a restart start() finds the unfinished cases on disk and queues them again.
 
 This module decides nothing about evidence, and has no opinion on the next step of a case:
-that is loop.py. No API route uses it yet. The limits are described in docs/SERVICE.md.
+that is loop.py. The API is app/api/investigations.py. The limits are described in docs/SERVICE.md.
 """
 
 import logging
