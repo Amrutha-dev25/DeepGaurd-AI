@@ -38,7 +38,7 @@ router = APIRouter()
 def _internal_error(message: str) -> HTTPException:
     """Log the active exception, and give the user a reference instead of its text."""
     reference = uuid4().hex[:12]
-    logger.exception("%s Reference %s", message, reference)
+    logger.exception("request_failed", extra={"reference": reference})
     return HTTPException(status_code=500, detail=f"{message} Reference: {reference}")
 
 
@@ -98,7 +98,7 @@ async def analyze(
     # File names are untrusted text. They are never sent to a model, so an odd
     # name is worth a log line but is no reason to refuse the file.
     if looks_like_instructions(filename):
-        logger.warning("The uploaded file name contains instruction-like text.")
+        logger.warning("instruction_like_file_name")
 
     # ── Identify the type from the content ─────────────────────
     header = await file.read(32)
@@ -151,6 +151,6 @@ async def analyze(
         try:
             file_location.unlink(missing_ok=True)
         except OSError:
-            logger.warning("An uploaded file could not be deleted from storage.")
+            logger.warning("upload_not_deleted")
 
     return build_analysis_response(result)

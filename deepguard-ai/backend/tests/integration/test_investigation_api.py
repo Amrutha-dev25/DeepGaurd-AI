@@ -198,7 +198,7 @@ def test_a_website_that_may_use_analyze_may_not_use_this():
     """The assembled app, with the two settings that open CORS to websites."""
     env = os.environ | {"FRONTEND_URL": "https://app.example", "CORS_ORIGINS": "*,https://other.example"}
     out = subprocess.run([sys.executable, "-c", REMOTE], cwd=BACKEND, env=env, capture_output=True, text=True, timeout=120)
-    assert out.stdout.split("\n")[-4:-1] == ["200 403", "200 403", "200 422"], out.stderr
+    assert [x for x in out.stdout.splitlines() if x.startswith("200 ")] == ["200 403", "200 403", "200 422"], out.stderr
 
 
 def test_a_page_of_the_app_can_use_it_and_read_refusals(client):
@@ -523,7 +523,8 @@ def test_an_internal_error_shows_only_a_reference(client, monkeypatch, caplog, m
     response = client.request(method, URL + end, headers=CHANGE, files=files)
     assert response.status_code == 500
     found = re.fullmatch(r"The request could not be completed\. Reference: ([0-9a-f]{12})", response.json()["detail"])
-    assert found and found[1] in caplog.text and "secret" not in response.text
+    assert found and [r.reference for r in caplog.records if r.msg == "request_failed"] == [found[1]]
+    assert "secret" not in response.text
 
 
 def test_a_check_that_did_not_start_is_not_the_fault_of_the_file(client, monkeypatch):
@@ -667,3 +668,10 @@ def test_over_a_real_connection(tmp_path):
         report = client.get(f"{URL}/{case_id}/report")
         assert report.status_code == 200 and {t["status"] for t in report.json()["tools"]} == {"succeeded"}
         assert str(tmp_path) not in report.text
+
+        # What the web server itself prints: it runs, and nothing about a request.
+        printed = (tmp_path / "server.log").read_text(encoding="utf-8")
+        events = [json.loads(x) for x in printed.splitlines() if x.startswith("{")]
+        assert case_id not in printed and UNKNOWN not in printed and "GET /" not in printed and "Nobody edited" not in printed
+        assert {"server", "app_started", "case_ended", "request"} <= {x["event"] for x in events}
+        assert [x["code"] for x in events if x.get("status") == 403].count("header_missing") == 20

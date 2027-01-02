@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 def _refusal(request: httpx.Request, service: ExternalService, why: str) -> httpx.Response:
     """An answer instead of an exception: the libraries would repeat a request that raised."""
-    logger.warning("Request to %s refused: %s", service, why)
+    logger.warning("request_refused", extra={"service": service.value})
     return httpx.Response(403, json={"error": {"message": f"Refused by DeepGuard: {why}"}}, request=request)
 
 

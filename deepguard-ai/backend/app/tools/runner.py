@@ -156,7 +156,7 @@ def run_isolated(
 
     def ended(status: RunStatus, code: str | None = None, message: str | None = None, output=None) -> RunResult:
         if code:
-            logger.warning("Tool %s %s: %s", spec.tool_id, status, code)
+            logger.warning("tool_failed", extra={"tool_id": spec.tool_id, "state": status.value, "code": code})
         return RunResult(status=status, duration_ms=int((time.monotonic() - started) * 1000),
                          output=output or ToolOutput(), error_code=code, error_message=message)
 
@@ -205,7 +205,7 @@ def run_isolated(
                 return ended(RunStatus.FAILED, "output_too_large", "The tool wrote more data than it may.")
             time.sleep(_POLL_SECONDS)
     except OSError as exc:
-        logger.error("Tool %s could not be started: %s", spec.tool_id, type(exc).__name__)
+        logger.error("tool_not_started", extra={"tool_id": spec.tool_id, "error": type(exc).__name__})
         return ended(RunStatus.FAILED, "start_failed", "The tool process could not be started.")
     finally:  # also when this thread is interrupted: no process may stay behind
         if control:
@@ -218,7 +218,7 @@ def run_isolated(
             try:
                 process.wait(timeout=_END_SECONDS)
             except subprocess.TimeoutExpired:
-                logger.error("Tool %s: its process could not be ended", spec.tool_id)
+                logger.error("tool_not_ended", extra={"tool_id": spec.tool_id})
             if process.stdin:
                 process.stdin.close()
             with suppress(OSError):  # only a signal, not a file of the tool

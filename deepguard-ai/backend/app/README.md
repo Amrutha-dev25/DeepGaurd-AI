@@ -5,6 +5,7 @@ app/
 ├── __init__.py          Empty on purpose: importing settings does not start the server
 ├── api/                 HTTP only
 │   ├── main.py          FastAPI app, logging, CORS, rate limiting
+│   ├── request_log.py   One log line for each request, without its address
 │   ├── routes.py        Health routes and POST /api/analyze
 │   ├── uploads.py       Upload folder, type detection, integrity check
 │   ├── responses.py     Shapes the public JSON response
@@ -12,6 +13,7 @@ app/
 │   └── local_only.py    Lets only this computer and the app's own pages use it
 ├── core/                Imports nothing else from app
 │   ├── config.py        All settings, read from deepguard-ai/.env
+│   ├── logs.py          The only way out for log lines: named events and fields, never text
 │   └── verdict.py       The only place opinions become a verdict
 ├── media/               Uploads: checks, frames, metadata, hashes
 │   ├── validation.py    Extension, size, magic bytes, zip bomb, integrity
@@ -25,7 +27,7 @@ app/
 │   ├── ela.py, fft.py, noise.py, jpeg.py, clone.py, temporal.py, faces.py
 │   ├── collector.py     Runs them all: collect_forensic_context()
 │   ├── image_pipeline.py, video_pipeline.py
-│   ├── trace_output.py  Debug printing
+│   ├── trace_output.py  Empty since A7.3
 │   └── confidence_fusion.py   Not used; kept for reference
 ├── detectors/           Services that score media
 │   ├── sightengine.py   Sightengine client and thresholds

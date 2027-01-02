@@ -48,7 +48,7 @@ def detect_faces(media_id: str) -> dict[str, Any]:
     try:
         return count_faces(path)
     except Exception as exc:
-        logger.warning("Face detection failed: %s", type(exc).__name__)
+        logger.warning("check_failed", extra={"check": "faces", "error": type(exc).__name__})
         return {"error": "Faces could not be counted for this file."}
 
 

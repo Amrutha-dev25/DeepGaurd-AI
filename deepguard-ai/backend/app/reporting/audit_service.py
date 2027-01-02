@@ -6,16 +6,15 @@ of the previous entry, making retrospective tampering detectable.
 
 import hashlib
 import json
-import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-logger = logging.getLogger(__name__)
+from app.core.config import settings
 
 
 def _log_dir() -> Path:
-    p = Path(__file__).resolve().parents[2] / "logs"
+    p = Path(settings.log_dir) if settings.log_dir else Path(__file__).resolve().parents[2] / "logs"
     p.mkdir(parents=True, exist_ok=True)
     return p
 
@@ -65,9 +64,6 @@ def write_entry(entry: dict[str, Any]) -> dict[str, Any]:
     with open(_chain_path(), "a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
-    logger.info("Audit entry written — request=%s verdict=%s hash=%s",
-                entry.get("request_id", "?"), entry.get("verdict", "?"),
-                entry["entry_hash"][:12])
     return entry
 
 

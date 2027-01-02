@@ -39,14 +39,14 @@ def extract_json(text: str) -> dict[str, Any] | None:
     raw = text.strip()
     found = _first_json_object(raw)
     if found is None:
-        logger.warning("No valid JSON found: %s...", raw[:200])
+        logger.warning("reply_without_json", extra={"count": len(raw)})
     return found
 
 
 def extract_supervisor_json(text: str) -> dict[str, Any] | None:
     """Extract JSON from a supervisor reply, preferring a ```json block."""
     if not text or not text.strip():
-        logger.warning("Supervisor: empty response")
+        logger.warning("supervisor_reply_empty")
         return None
     raw = text.strip()
     json_block = re.search(r"```(?:json)?\s*\n?(\{[\s\S]*?\n?\})\s*\n?```", raw)
@@ -57,5 +57,5 @@ def extract_supervisor_json(text: str) -> dict[str, Any] | None:
             pass
     found = _first_json_object(raw)
     if found is None:
-        logger.warning("Supervisor: no valid JSON found: %s...", raw[:200])
+        logger.warning("supervisor_reply_without_json", extra={"count": len(raw)})
     return found

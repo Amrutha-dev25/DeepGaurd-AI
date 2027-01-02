@@ -13,8 +13,9 @@ A new investigation system is being built beside it in small steps. **It contain
 | A5 | Claim policy, validator and report: [CLAIM_POLICY.md](CLAIM_POLICY.md) | Done |
 | A6 | Investigation loop with a deterministic planner, limits, recovery: [INVESTIGATION_LOOP.md](INVESTIGATION_LOOP.md) | Done, awaiting review |
 | A7.1 | Queue, cancelling, recovery and scheduled deletion: [SERVICE.md](SERVICE.md) | Done |
-| A7.2 | API for this computer only: [API.md](API.md) | Done, awaiting review |
-| A7.3, A7.4 | Structured logs, hardened Linux container | Not started |
+| A7.2 | API for this computer only: [API.md](API.md) | Done |
+| A7.3 | Logs without private content: [LOGGING.md](LOGGING.md) | Done, awaiting review |
+| A7.4 | Hardened Linux container | Not started |
 | B | Local model that makes the investigation decisions | Not started |
 
 ## Request Flow
@@ -381,7 +382,7 @@ MAX_RETRIES_PRIMARY=2
 REQUEST_TIMEOUT_SECONDS=240
 MAX_FILE_SIZE_MB=100
 RATE_LIMIT_PER_MINUTE=20
-LOG_LEVEL=INFO
+LOG_LEVEL=INFO   # see LOGGING.md
 ```
 
 ## Deployment

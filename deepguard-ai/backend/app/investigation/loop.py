@@ -157,7 +157,7 @@ def _step(
     except _Unavailable as exc:
         case.record(SYSTEM, answered("unavailable", error=ErrorInfo(
             code="planner_unavailable", message="The investigator did not answer.")))
-        logger.warning("Investigator %s failed: %s", current.actor.name, exc)
+        logger.warning("planner_unavailable", extra={"error": str(exc)})
         return _take_over(case, current, rules, "It did not answer.")
     except InvalidReply as exc:
         case.record(SYSTEM, answered("rejected", error=ErrorInfo(code=exc.code, message=exc.message)))

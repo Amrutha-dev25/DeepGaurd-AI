@@ -36,7 +36,7 @@ Every request is checked before its body is read. All of these must hold. The an
 
 `FRONTEND_URL` and `CORS_ORIGINS` can open `/api/analyze` to a website. They never open this API to one. A local page on another port needs its address in `CORS_ORIGINS`.
 
-After that, the case ID decides. It is random (122 bits), so it cannot be guessed. **Whoever has it can read and cancel that case**, so treat it like a password. The web server prints request addresses, and so case IDs, in its console.
+After that, the case ID decides. It is random (122 bits), so it cannot be guessed. **Whoever has it can read and cancel that case**, so treat it like a password. The [log](LOGGING.md) holds only a reference that does not open the case.
 
 ### What this does not stop
 

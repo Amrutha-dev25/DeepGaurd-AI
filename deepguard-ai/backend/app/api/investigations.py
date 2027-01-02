@@ -44,6 +44,7 @@ _FIELDS = {"file", "mode", "statements"}
 class Problem(Exception):
     def __init__(self, status: int, code: str, detail: str, retry: bool = False) -> None:
         super().__init__(code)
+        self.code = code
         self.answer = JSONResponse({"detail": detail, "code": code}, status_code=status,
                                    headers={"Retry-After": str(RETRY_SECONDS)} if retry else None)
 
@@ -62,6 +63,7 @@ class _Route(APIRoute):
             try:
                 return await handle(request)
             except Problem as exc:
+                request.scope["deepguard_code"] = exc.code  # for the log
                 return exc.answer
             except RequestValidationError as exc:  # the standard answer would repeat what was sent
                 known = _FIELDS & {str(e["loc"][1]) for e in exc.errors() if len(e["loc"]) > 1}
@@ -83,15 +85,15 @@ router = APIRouter(prefix=f"{PREFIX}/investigations", tags=["investigations"], r
 def start_service() -> InvestigationService | None:
     """None if it cannot run. The rest of the app works without it."""
     if not settings.investigations_enabled:
-        logger.info("Investigations are switched off (INVESTIGATIONS_ENABLED)")
+        logger.info("investigations_switched_off")
         return None
     try:
         service = InvestigationService(CaseStore(), ToolRegistry())
         service.start()
     except StorageInUse:
-        logger.error("Investigations are not available: another backend uses the same case storage")
+        logger.error("investigations_unavailable", extra={"code": "storage_in_use"})
     except Exception:
-        logger.exception("Investigations are not available: the service could not start")
+        logger.exception("investigations_unavailable", extra={"code": "start_failed"})
     else:
         return service
     return None

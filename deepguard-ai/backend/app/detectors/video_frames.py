@@ -32,7 +32,7 @@ async def analyze_video_frames(
 
     for i, (frame_bytes, result) in enumerate(zip(frames, raw_results)):
         if isinstance(result, Exception):
-            logger.warning("Sightengine frame %d/%d failed: %s", i + 1, len(frames), result)
+            logger.warning("frame_failed", extra={"count": i + 1, "error": type(result).__name__})
             frame_details.append({
                 "frame_index": i,
                 "verdict": "error",
@@ -59,9 +59,6 @@ async def analyze_video_frames(
             "raw_prob": raw_prob,
             "summary": result.get("analysis_summary", ""),
         })
-        logger.info("Sightengine frame %d/%d: verdict=%s conf=%.4f raw_prob=%.4f",
-                     i + 1, len(frames),
-                     result.get("verdict", "?"), result.get("confidence", 0), raw_prob)
         if raw_prob > max_raw_prob:
             max_raw_prob = raw_prob
             worst_frame_idx = i
@@ -80,12 +77,6 @@ async def analyze_video_frames(
     else:
         verdict = "inconclusive"
         confidence = 0.5
-
-    logger.info(
-        "Sightengine multi-frame: frames=%d max_raw_prob=%.4f "
-        "worst_frame=%d verdict=%s confidence=%.4f",
-        len(frames), max_raw_prob, worst_frame_idx, verdict, confidence,
-    )
 
     frame_lines = [
         f"Frame {d['frame_index']}: {d['verdict']} (conf={d['confidence']:.2f})"

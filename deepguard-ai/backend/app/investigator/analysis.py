@@ -1,6 +1,5 @@
 """Analysis stage: detector first, then a bounded supervisor loop for second opinions."""
 
-import json
 import logging
 from typing import Any
 
@@ -62,7 +61,7 @@ async def _run_supervisor_with_fallback(
         )
         if ok and text.strip():
             return text, True, name
-        logger.warning("Supervisor (%s) unavailable or returned nothing", name)
+        logger.warning("supervisor_unavailable", extra={"model": name})
 
     return "", False, "none"
 
@@ -90,8 +89,6 @@ async def run_analysis_with_fallback(
     Max 3 supervisor rounds. Investigation trace is returned for
     surfacing in the API response.
     """
-    logger.info("RUNNING: %s", __file__)
-    logger.info("Function: run_analysis_with_fallback()")
     from app.detectors.sightengine import analyze_with_sightengine
 
     # Agent lookup by capability key
@@ -109,7 +106,6 @@ async def run_analysis_with_fallback(
 
     # Primary supervisor first, then the text-only fallback
     supervisor_agents = [create_gemini_supervisor_agent(), create_supervisor_agent()]
-    supervisor_agent = supervisor_agents[0]
 
     # ── Investigation state ────────────────────────────────────────
     state = InvestigationState()
@@ -119,12 +115,8 @@ async def run_analysis_with_fallback(
     # ── Sightengine REST API ──────────────────────────────────────
     sightengine_was_configured = sightengine_permitted()
     se_images = analysis_frames if analysis_frames else ([image_for_analysis] if image_for_analysis else None)
-    logger.info("SIGHTENGINE CHECK: sightengine_was_configured=%s se_images=%s",
-                sightengine_was_configured,
-                "present (%d images)" % len(se_images) if se_images else "None")
     sightengine_verdict: dict[str, Any] | None = None
     if sightengine_was_configured and se_images:
-        logger.info("Trying Sightengine with %d image(s)...", len(se_images))
         try:
             if len(se_images) == 1:
                 se_verdict = await analyze_with_sightengine(
@@ -138,31 +130,18 @@ async def run_analysis_with_fallback(
                     mime_type=analysis_mime,
                     timeout=settings.request_timeout_seconds,
                 )
-            logger.info("SIGHTENGINE RAW RESPONSE: %s",
-                        json.dumps(se_verdict, indent=2, default=str))
             se_verdict = sanitize_result(se_verdict)
             if se_verdict["verdict"] != "error":
                 sightengine_verdict = se_verdict
-                logger.info("Sightengine succeeded: verdict=%s confidence=%.2f frames=%d",
-                            sightengine_verdict.get("verdict", "?"),
-                            sightengine_verdict.get("confidence", 0),
-                            len(se_images))
             else:
-                logger.warning("Sightengine FAILED — returned error: %s",
-                               se_verdict.get("error", "unknown"))
+                logger.warning("detector_failed", extra={"service": "sightengine"})
         except Exception as exc:
-            logger.warning("Sightengine FAILED: %s", str(exc).split('\n')[0][:200])
-            print(f"\n=== SIGHTENGINE FAILED (will still enter supervisor loop) ===")
-    else:
-        logger.info("Sightengine not configured, not allowed for this request, or no image (configured=%s se_images=%s)",
-                    sightengine_was_configured, bool(se_images))
+            logger.warning("detector_failed", extra={"service": "sightengine", "error": type(exc).__name__})
 
     # ── Sightengine fast path: ≥0.8 confidence → return directly ──
     if sightengine_verdict is not None:
         se_confidence = sightengine_verdict.get("confidence", 0.0)
         if se_confidence >= 0.8:
-            logger.info("Sightengine clear verdict (conf=%.4f >= 0.8) — returning directly",
-                        se_confidence)
             state.reasoning_log.append(
                 f"Sightengine returned verdict={sightengine_verdict.get('verdict')} "
                 f"conf={se_confidence:.2f} (≥0.8) — returned directly, no supervisor needed"
@@ -170,8 +149,6 @@ async def run_analysis_with_fallback(
             state.final_verdict = sightengine_verdict
             state.converged = True
             state.rounds_completed = 0
-            print(f"\n>>> ANALYSIS PATH: Sightengine fast path (conf={se_confidence:.2f} >= 0.8)")
-            print(f">>> Returning verdict={sightengine_verdict.get('verdict')} conf={se_confidence:.2f}")
             return sightengine_verdict, "sightengine", False, {
                 "rounds_completed": 0,
                 "providers_tried": [],
@@ -193,7 +170,7 @@ async def run_analysis_with_fallback(
 
     # ── Nothing that can detect manipulation is available ──────────
     if sightengine_verdict is None and not vision_fallback_usable(model_permitted):
-        logger.warning("No detector available — returning an explicit no-result")
+        logger.warning("no_detector_available")
         state.reasoning_log.append("No detector available — no authenticity analysis was performed")
         verdict = no_detector_verdict()
         state.final_verdict = verdict
@@ -228,7 +205,6 @@ async def run_analysis_with_fallback(
         state.final_verdict = verdict
         state.converged = verdict["verdict"] in ("real", "fake")
         log_reasoning(state, state.rounds_completed, reason, verdict.get("evidence") or verdict.get("analysis_summary", ""))
-        logger.info("Verdict decided (%s): %s conf=%.2f", reason, verdict["verdict"], verdict["confidence"])
         return verdict, used, True, build_investigation_trace(state)
 
     # ── Supervisor loop ───────────────────────────────────────────
@@ -246,48 +222,21 @@ async def run_analysis_with_fallback(
             convergence_status=convergence_status,
         )
 
-        # === STAGE 6: SUPERVISOR INPUT ===
-        print(f"\n{'='*60}")
-        print(f"STAGE 6 — SUPERVISOR INPUT (round {rounds_completed})")
-        print(f"{'='*60}")
-        print(supervisor_context)
-        print(f"{'='*60}\n")
-
         # ── Run supervisor (Gemini) ────
-        logger.info("Running supervisor (round %d)...", rounds_completed)
-        _m2 = supervisor_agent.model if hasattr(supervisor_agent, 'model') else None
-        model_name = _m2 if isinstance(_m2, str) else str(getattr(_m2, 'model', 'unknown')) if _m2 is not None else 'unknown'
-        print(f"\n=== SUPERVISOR: calling model (round {rounds_completed}) ===")
-        print(f"  Model: {model_name}")
-        import time as _time
-        _t0 = _time.time()
         supervisor_decision: dict[str, Any] | None = None
         try:
-            supervisor_text, ok, supervisor_model_used = await _run_supervisor_with_fallback(
+            supervisor_text, ok, _ = await _run_supervisor_with_fallback(
                 supervisor_context,
                 supervisor_agents,
                 timeout=settings.request_timeout_seconds,
                 max_retries=settings.max_retries_primary,
             )
-            _elapsed = _time.time() - _t0
-
-            if supervisor_text and supervisor_text.strip():
-                print(f"=== SUPERVISOR RAW OUTPUT (round {rounds_completed}, {_elapsed:.1f}s, ok={ok}, model={supervisor_model_used}) ===")
-                print(supervisor_text)
-                print("=== END SUPERVISOR RAW OUTPUT ===")
-                logger.info("========== SUPERVISOR RAW OUTPUT (round %d) ==========", rounds_completed)
-                logger.info(supervisor_text)
-                logger.info("======================================================")
-            else:
-                print(f"=== SUPERVISOR EMPTY/FAILED (round {rounds_completed}, {_elapsed:.1f}s, ok={ok}) ===")
-
             if ok and supervisor_text and supervisor_text.strip():
                 supervisor_decision = clean_supervisor_decision(extract_supervisor_json(supervisor_text))
             else:
-                logger.warning("Supervisor round %d returned empty or failed (ok=%s)",
-                               rounds_completed, ok)
+                logger.warning("supervisor_gave_nothing", extra={"attempt": rounds_completed})
         except Exception:
-            logger.exception("Supervisor execution failed (round %d)", rounds_completed)
+            logger.exception("supervisor_failed", extra={"attempt": rounds_completed})
 
         if supervisor_decision is None:
             state.reasoning_log.append(f"Round {rounds_completed}: Supervisor returned invalid output")
@@ -320,8 +269,6 @@ async def run_analysis_with_fallback(
             else:
                 agent_key = CAPABILITY_TO_AGENT_KEY[capability_id]
                 provider_agent = agent_map[agent_key]
-                logger.info("Supervisor round %d: GET_SECOND_OPINION — running %s",
-                            rounds_completed, capability_id)
                 log_reasoning(state, rounds_completed, "GET_SECOND_OPINION", (
                     f"Selected: {capability_id}. "
                     f"{supervisor_decision.get('reasoning', '')[:200]}"
@@ -335,30 +282,8 @@ async def run_analysis_with_fallback(
                         max_retries_on_rate_limit=settings.max_retries_primary,
                     )
 
-                    # === STAGE 4: ANALYSIS RAW RESPONSE ===
-                    print(f"\n{'='*60}")
-                    print(f"STAGE 4 — ANALYSIS RAW RESPONSE ({capability_id})")
-                    print(f"{'='*60}")
-                    print(f"ok={ok}, text_length={len(analysis_text)}")
-                    if analysis_text and analysis_text.strip():
-                        print(analysis_text)
-                    else:
-                        print("(empty response)")
-                    print(f"{'='*60}\n")
-
                     if ok and analysis_text.strip():
                         parsed = extract_json(analysis_text)
-
-                        # === STAGE 5: PARSED ANALYSIS JSON ===
-                        print(f"\n{'='*60}")
-                        print(f"STAGE 5 — PARSED ANALYSIS JSON ({capability_id})")
-                        print(f"{'='*60}")
-                        if parsed is not None:
-                            print(json.dumps(parsed, indent=2))
-                        else:
-                            print("extract_json returned None (invalid JSON)")
-                        print(f"{'='*60}\n")
-
                         opinion = parse_opinion(parsed)
                         if opinion is not None:
                             state.providers_tried.append(capability_id)
@@ -368,23 +293,17 @@ async def run_analysis_with_fallback(
                                 "source": evidence_source(capability_id),
                                 **opinion,
                             })
-                            logger.info("  %s succeeded: verdict=%s conf=%.2f",
-                                        capability_id, opinion["verdict"], opinion["confidence"])
 
                             # ── Convergence check (context only, NOT decision) ──
                             convergence_status = check_convergence(state)
-                            if convergence_status:
-                                logger.info("Convergence status for round %d: %s",
-                                            rounds_completed, convergence_status)
                             continue
 
-                        logger.warning("%s returned no valid verdict", capability_id)
-                    logger.warning("%s FAILED", capability_id)
+                        logger.warning("opinion_not_usable", extra={"attempt": rounds_completed})
                     state.reasoning_log.append(
                         f"Round {rounds_completed}: {capability_id} failed or returned no valid verdict"
                     )
                 except Exception as exc:
-                    logger.warning("%s FAILED: %s", capability_id, str(exc).split('\n')[0][:200])
+                    logger.warning("opinion_failed", extra={"attempt": rounds_completed, "error": type(exc).__name__})
                     state.reasoning_log.append(
                         f"Round {rounds_completed}: {capability_id} error: {str(exc).split(chr(10))[0][:120]}"
                     )

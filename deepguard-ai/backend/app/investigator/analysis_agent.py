@@ -1,6 +1,5 @@
 """Analysis Agent — gives one visual opinion. The final verdict is decided in app.core.verdict."""
 
-import logging
 
 from google.adk.agents import Agent
 
@@ -9,9 +8,6 @@ from app.llm.provider_factory import (
     get_analysis_fallback2_model,
     get_analysis_primary_model,
 )
-from app.core.config import settings
-
-logger = logging.getLogger(__name__)
 
 PRIMARY_INSTRUCTION = """PRIMARY OBJECTIVE
 
@@ -104,8 +100,6 @@ Output ONLY valid JSON with these exact fields. No extra text, no markdown, no c
 """
 
 
-
-
 def create_analysis_agent() -> Agent:
     """Primary Analysis Agent (NVIDIA Vision via LiteLlm)."""
     model = get_analysis_primary_model()
@@ -119,7 +113,6 @@ def create_analysis_agent() -> Agent:
 
 def create_fallback1_agent() -> Agent:
     """Fallback 1 Analysis Agent (NVIDIA Nemotron 3.5 Super VL via LiteLlm)."""
-    logger.info("Fallback 1 agent: NVIDIA Nemotron 3.5 Super VL (%s)", settings.fallback1_model)
     model = get_analysis_fallback1_model()
     return Agent(
         name="analysis_agent",
@@ -131,7 +124,6 @@ def create_fallback1_agent() -> Agent:
 
 def create_gemini_fallback_agent() -> Agent:
     """Fallback 2 Analysis Agent (native Gemini — only if ENABLE_GEMINI_FALLBACK)."""
-    logger.info("Fallback 2 agent: Gemini (%s)", settings.fallback2_model)
     model = get_analysis_fallback2_model()
     return Agent(
         name="analysis_agent",

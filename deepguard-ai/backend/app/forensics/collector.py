@@ -52,7 +52,7 @@ def _run_check(name: str, check: Callable[[str], dict[str, Any]], path: str | No
         return check(path)
     except Exception as exc:
         # Type only: messages can contain server paths or text from the file.
-        logger.warning("Forensic check '%s' failed: %s", name, type(exc).__name__)
+        logger.warning("check_failed", extra={"check": name, "error": type(exc).__name__})
         return {"evidence": NOT_COMPLETED}
 
 
@@ -65,7 +65,7 @@ def collect_forensic_context(file_path: str) -> dict[str, Any]:
             try:
                 still = cached_frame = first_frame_jpeg(file_path)
             except Exception as exc:
-                logger.warning("No video frame could be read: %s", type(exc).__name__)
+                logger.warning("no_video_frame", extra={"error": type(exc).__name__})
                 still = None
         return {
             "exif": _run_check("exif", extract_exif, still),

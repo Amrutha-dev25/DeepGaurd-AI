@@ -407,7 +407,8 @@ def test_unexpected_error_returns_a_reference_only(client, monkeypatch, caplog):
     assert response.status_code == 500
     assert "SECRET-123" not in detail and "private" not in detail
     reference = detail.rsplit(" ", 1)[-1].rstrip(".")
-    assert len(reference) == 12 and reference in caplog.text, "the log must be findable by reference"
+    assert len(reference) == 12 and [r.reference for r in caplog.records if r.msg == "request_failed"] == [reference], (
+        "the log must be findable by reference")
 
 
 def test_storage_error_hides_the_server_path(client, monkeypatch):
@@ -588,7 +589,7 @@ def test_uploads_get_random_storage_names(client, monkeypatch):
 def test_suspicious_text_is_flagged_in_the_log(client, caplog):
     with caplog.at_level(logging.WARNING):
         _post(client, _jpeg(HOSTILE[0]))
-    assert "instruction-like text" in caplog.text
+    assert "instruction_like_text" in [r.msg for r in caplog.records]
     assert HOSTILE[0] not in caplog.text
 
 

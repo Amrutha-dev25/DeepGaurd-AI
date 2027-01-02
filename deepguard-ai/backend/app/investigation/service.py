@@ -11,6 +11,7 @@ that is loop.py. The API is app/api/investigations.py. The limits are described 
 
 import logging
 import threading
+import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -18,6 +19,7 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import IO
 
+from app.core import logs
 from app.core.config import settings
 from app.investigation.events import CaseFailed
 from app.investigation.intake import open_case
@@ -150,7 +152,7 @@ class InvestigationService:
             ended = self._changed.wait_for(lambda: not self._users, timeout)
             self._unlock_if_unused()
         if not ended:
-            logger.warning("An investigation is still running after %s seconds", timeout)
+            logger.warning("service_still_busy", extra={"limit": timeout})
         return ended
 
     def _enter(self) -> bool:
@@ -190,14 +192,14 @@ class InvestigationService:
                 # let a case that always stops the backend come back, and keep its media, for ever.
                 if opened.at < oldest:
                     self._store.delete(case_id)
-                    logger.warning("%s was deleted: it did not end within %s days", case_id, settings.case_retention_days)
+                    logger.warning("case_expired", extra={"case": logs.case_ref(case_id)})
                     continue
             except Exception as exc:  # one damaged case must not keep the others from continuing
-                logger.error("%s cannot be continued: %s", case_id, type(exc).__name__)
+                logger.error("case_not_continued", extra={"case": logs.case_ref(case_id), "error": type(exc).__name__})
                 continue
             found.append((opened.at, case_id, job))
         if found:
-            logger.info("%s unfinished investigations continue", len(found))
+            logger.info("cases_continue", extra={"count": len(found)})
         return [job for *_, job in sorted(found, key=lambda x: x[:2])]
 
     # ── For the user ─────────────────────────────────────────────────
@@ -229,6 +231,8 @@ class InvestigationService:
         finally:
             with self._changed:
                 self._arriving -= 1
+                if job:
+                    logger.info("case_accepted", extra={"case": logs.case_ref(job.case_id)})
                 if job and not self._stopping:  # otherwise it continues after the next start
                     self._jobs[job.case_id] = job
                     self._queue.append(job)
@@ -246,7 +250,7 @@ class InvestigationService:
                 try:
                     self._store.request_cancel(case_id)
                 except (OSError, CaseNotFound) as exc:
-                    logger.warning("The cancellation of %s would not survive a crash: %s", case_id, type(exc).__name__)
+                    logger.warning("cancel_not_stored", extra={"case": logs.case_ref(case_id), "error": type(exc).__name__})
                 job.cancelled.set()
                 mine = not job.running
                 if mine:
@@ -312,13 +316,21 @@ class InvestigationService:
 
     def _run(self, job: _Job) -> None:
         """Whatever happens in here, the case is closed, its place is free, and the thread goes on."""
+        started = time.monotonic()
         try:
-            with self._store.open(job.case_id) as case:
-                self._investigate(case, job)
-        except _Paused:
-            logger.info("%s is paused until the next start", job.case_id)
-        except Exception:
-            logger.exception("%s could not be investigated", job.case_id)
+            with logs.context(case=logs.case_ref(job.case_id)):  # also for the tools and the storage
+                try:
+                    logger.info("case_started")
+                    with self._store.open(job.case_id) as case:
+                        self._investigate(case, job)
+                    state = case.state
+                    logger.info("case_ended", extra={
+                        "state": state.phase.value, "stop_reason": state.stop.reason.value if state.stop else "none",
+                        "count": len(state.actions), "duration_ms": round((time.monotonic() - started) * 1000)})
+                except _Paused:
+                    logger.info("case_paused")
+                except Exception:
+                    logger.exception("case_not_investigated")
         finally:
             with self._changed:
                 del self._jobs[job.case_id]
@@ -338,13 +350,13 @@ class InvestigationService:
         except _Paused:
             raise
         except Exception:
-            logger.exception("The investigation of %s failed", case.case_id)
+            logger.exception("case_failed")
             if case.state.phase not in ENDED:
                 try:
                     case.record(SYSTEM, CaseFailed(error=ErrorInfo(
                         code="internal_error", message="The investigation ended because of an internal error.")))
                 except (TraceError, OSError):  # for example a full disk
-                    logger.error("%s cannot be written. It continues after the next start", case.case_id)
+                    logger.error("case_not_writable")  # it continues after the next start
         if case.state.phase in ENDED:
             self._remove_files(case)
 
@@ -354,7 +366,7 @@ class InvestigationService:
         try:
             check_health(self._registry)
         except Exception:
-            logger.exception("The tools could not be checked")
+            logger.exception("tools_not_checked")
         finally:
             self._tools_checked.set()  # the gate still checks each tool before it runs
         while not self._end.wait(CLEAN_UP_SECONDS):
@@ -363,7 +375,7 @@ class InvestigationService:
             try:
                 self.clean_up()
             except Exception:
-                logger.exception("Cleaning up failed")
+                logger.exception("clean_up_failed")
             finally:
                 self._leave()
 
@@ -376,12 +388,12 @@ class InvestigationService:
             except (CaseNotFound, TraceError):
                 self._files_left.discard(case_id)  # the retention period takes care of the rest
             except (CaseBusy, OSError) as exc:
-                logger.warning("The files of %s are still there: %s", case_id, type(exc).__name__)
+                logger.warning("case_files_still_there", extra={"case": logs.case_ref(case_id), "error": type(exc).__name__})
         with self._changed:
             keep = set(self._jobs)
         removed = self._store.clean_up(keep=keep)
         if removed:
-            logger.info("%s old or unfinished cases were deleted", len(removed))
+            logger.info("cases_deleted", extra={"count": len(removed)})
 
     def _remove_files(self, case: Case) -> None:
         if case.remove_files():
