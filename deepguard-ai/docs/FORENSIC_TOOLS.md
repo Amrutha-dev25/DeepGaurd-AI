@@ -85,7 +85,7 @@ Tools may not start other programs, so `app/media/file_parts.py` reads the file 
 
 ## Health check
 
-`app/tools/health.py` runs each approved tool once on a small bundled file and switches a broken one off until the next start. It finds a broken installation. It says nothing about detection quality. Nothing calls it yet; the start of the new system comes in step A7.
+`app/tools/health.py` runs each approved tool once on a small bundled file and switches a broken one off until the next start. It finds a broken installation. It says nothing about detection quality. The [service](SERVICE.md) calls it when it starts.
 
 ## Changing a tool
 

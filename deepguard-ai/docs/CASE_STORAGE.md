@@ -12,7 +12,8 @@ backend/data/cases/              setting CASE_STORAGE_DIR
     ├── media.jpg                the uploaded file, unchanged and read-only
     ├── trace.jsonl              the whole case, see INVESTIGATION_TRACE.md
     ├── artifacts/<sha256>       files produced by tools, named by their hash
-    └── work/<action>/           scratch folder, removed after each tool run
+    ├── work/<action>/           scratch folder, removed after each tool run
+    └── cancel                   empty: the user cancelled this case
 ```
 
 There is no database. The project had none, and the trace already holds the case, the media reference, every tool run and all evidence. A second copy could disagree with it.
@@ -68,9 +69,9 @@ If the backend died while writing a line, that unfinished line is removed, and t
 
 ## Deleting
 
-`store.delete(case_id)` removes everything in a case. `store.clean_up()` removes cases untouched for `CASE_RETENTION_DAYS` (7), intakes that did not finish, and deletions that stopped halfway. **Nothing calls `clean_up()` automatically yet**: that comes with the API in step A7.
+`store.delete(case_id)` removes everything in a case. `store.clean_up()` removes cases untouched for `CASE_RETENTION_DAYS` (7), intakes that did not finish, and deletions that stopped halfway. The [service](SERVICE.md) calls it at its start and every hour. `case.remove_files()` deletes media and tool output of an ended case, and keeps the trace.
 
 ## Limits
 
-- One backend process per storage folder. The check for "already open" works inside one process only.
+- One backend process per storage folder. The check for "already open" works inside one process only. The [service](SERVICE.md) locks the folder against a second process. Code that uses `CaseStore` directly does not.
 - There is no user account or permission yet. Whoever holds a case ID and can call this code can read the case. Access control belongs to step A7.

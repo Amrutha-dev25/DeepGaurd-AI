@@ -31,6 +31,8 @@ After **every** tool run, control goes back to the investigator, who sees the ne
 
 A reply is used completely or not at all. Its parts are first tried out on a copy of the case, with the same transition rules that the trace uses.
 
+An accepted reply becomes several events. Before the first one is written, the whole decision is stored beside the trace in `decision.json`, in one step (`decision_file.py`). The file is deleted when its last event is written. The next step, a tool call or the end, is never in it.
+
 ## The planner
 
 | | Who | Recorded as |
@@ -131,6 +133,8 @@ They come from the architecture and are first guesses. The last two can only low
 | Two failures in a row of one tool | It is not offered again in this case |
 | Failures on three different files in a row | The tool is switched off until the next start |
 | Cancelled, or a limit reached | The findings so far are validated and reported |
+| App stops while a decision is being recorded | After the restart, its missing objectives, readings, plan and findings are recorded from `decision.json`, through the same transition rules. The next step is asked for again |
+| `decision.json` is damaged or does not fit the trace | The case is not continued. Going on would hide that something may be missing |
 | App or computer stops | `store.open()` and `investigate()` continue. Finished tools do not run again. A half-written last line is removed, and `loop_started` records how many bytes |
 
 ## Known limits
@@ -143,4 +147,4 @@ They come from the architecture and are first guesses. The last two can only low
 - Cancelling takes effect between steps. A running tool ends first, after 30 s at most, plus its start.
 - A planner that hangs forever leaves a waiting thread behind. A model client must have its own time limit.
 - `find_copied_regions` may need more than 30 s on a slow computer. It then counts as a temporary failure. Time it on your laptop before changing the limit.
-- Nothing calls `health.py` or `clean_up()` yet. That comes with the API (A7).
+- A case that was already cut off between two objectives by loop version 1.1.0 or older has no `decision.json`. Its missing objectives stay missing.

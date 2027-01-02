@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 
+from app.investigation import decision_file
 from app.investigation import events as ev
 from app.investigation.execution import execute_requested
 from app.investigation.investigators.base import (
@@ -61,7 +62,7 @@ from app.tools.registry import ToolRegistry, ToolUnavailable
 
 logger = logging.getLogger(__name__)
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 MAX_LISTED_TOOLS = 12  # with more, the briefing names only their categories
 BAD_REPLIES = 2  # in a row: the first may be repaired, the second ends the investigator's control
 TRIES = 2  # of the same step, and only if the first one failed for a temporary reason
@@ -89,8 +90,6 @@ def investigate(
     current = investigator or rules
     if case.state.controller.kind is ActorKind.RULES and case.state.controller.name == rules.actor.name:
         current = rules  # also if they took over before an interruption
-        if case.state.controller != rules.actor and case.state.phase is Phase.INVESTIGATING:
-            case.record(SYSTEM, ev.ControlChanged(controller=rules.actor, reason="The rules have a new version."))
     elif case.state.controller != current.actor and case.state.phase is Phase.INVESTIGATING:
         raise ValueError("another investigator is in control of this case")
 
@@ -101,6 +100,9 @@ def investigate(
             loop_version=VERSION, policy_version=POLICY.version, limits=budget.limits, dropped_bytes=case.dropped_bytes,
             tools=tuple(_reference(registry, m) for m in registry.available(media_type)))))
         case.dropped_bytes = 0
+        decision_file.complete(case)  # by the one who decided it, so before control can change
+        if case.state.controller != current.actor:
+            case.record(SYSTEM, ev.ControlChanged(controller=rules.actor, reason="The rules have a new version."))
     while case.state.phase is Phase.INVESTIGATING:
         if cancelled():
             _stop(case, StopReason.CANCELLED, "The investigation was cancelled.")
@@ -137,11 +139,11 @@ def _step(
     question = _brief(case.state, registry, budget).model_dump_json()
     asked_at, reply = time.monotonic(), None
 
-    def answered(outcome: str, **fields) -> None:
-        case.record(SYSTEM, ev.PlannerAnswered(call=PlannerCall(
+    def answered(outcome: str, **fields) -> ev.PlannerAnswered:
+        return ev.PlannerAnswered(call=PlannerCall(
             planner=current.actor, outcome=outcome, input_sha256=_sha256(question),
             output_sha256=_sha256(reply) if isinstance(reply, str) else None,
-            duration_ms=int((time.monotonic() - asked_at) * 1000), **fields)))
+            duration_ms=int((time.monotonic() - asked_at) * 1000), **fields))
 
     try:
         # A copy of its own, so that nothing it does to it can reach the case.
@@ -149,20 +151,25 @@ def _step(
         decision = read_reply(reply)
         payloads = _payloads(decision, case.state, registry, budget)
     except TimeoutError:
-        answered("unavailable", error=ErrorInfo(code="no_time_left", message="No reply came before the time was used up."))
+        case.record(SYSTEM, answered("unavailable", error=ErrorInfo(
+            code="no_time_left", message="No reply came before the time was used up.")))
         return current  # the loop ends the investigation
     except _Unavailable as exc:
-        answered("unavailable", error=ErrorInfo(code="planner_unavailable", message="The investigator did not answer."))
+        case.record(SYSTEM, answered("unavailable", error=ErrorInfo(
+            code="planner_unavailable", message="The investigator did not answer.")))
         logger.warning("Investigator %s failed: %s", current.actor.name, exc)
         return _take_over(case, current, rules, "It did not answer.")
     except InvalidReply as exc:
-        answered("rejected", error=ErrorInfo(code=exc.code, message=exc.message))
+        case.record(SYSTEM, answered("rejected", error=ErrorInfo(code=exc.code, message=exc.message)))
         if _bad_replies(case.state) < BAD_REPLIES:
             return current  # the next briefing says what was wrong
         return _take_over(case, current, rules, f"{BAD_REPLIES} replies in a row could not be used.")
 
-    answered("accepted", opened=decision.next.name if isinstance(decision.next, OpenTools) else None)
-    for payload in payloads:
+    next_step = [p for p in payloads if isinstance(p, ev.ToolRequested | ev.InvestigationStopped)]
+    decision_file.record(
+        case, answered("accepted", opened=decision.next.name if isinstance(decision.next, OpenTools) else None),
+        [p for p in payloads if p not in next_step])
+    for payload in next_step:
         by_code = isinstance(payload, ev.InvestigationStopped) and payload.stop.reason is StopReason.LIMIT_REACHED
         case.record(SYSTEM if by_code else current.actor, payload)
     if isinstance(decision.next, UseTool):

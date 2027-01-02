@@ -137,7 +137,8 @@ class ToolRegistry:
 
     def available(self, media_type: str | None = None, category: str | None = None) -> tuple[Manifest, ...]:
         """Tools found usable at startup, sorted by ID. The gate checks again before a run."""
-        manifests = (self._tools[name].manifest for name in sorted(self._tools))
+        tools = dict(self._tools)  # another investigation may switch a tool off meanwhile
+        manifests = (tools[name].manifest for name in sorted(tools))
         return tuple(m for m in manifests
                      if (media_type is None or media_type in m.media_types)
                      and (category is None or category == m.category))

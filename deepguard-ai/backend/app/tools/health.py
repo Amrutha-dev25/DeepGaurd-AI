@@ -3,7 +3,7 @@
 A tool that fails is switched off until the next start. This finds a missing library or a
 broken installation. It says nothing about how well the tool detects anything.
 
-Nothing calls this yet: the new system has no startup of its own before step A7.
+investigation/service.py calls this when it starts.
 """
 
 import tempfile
