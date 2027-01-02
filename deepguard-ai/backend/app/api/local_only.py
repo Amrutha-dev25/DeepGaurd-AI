@@ -89,6 +89,7 @@ class LocalOnly:
 
         if refused := problem(scope, self.origins):
             code, detail = refused
+            scope["deepguard_code"] = code  # for the log
             answer = JSONResponse({"detail": detail, "code": code}, status_code=403, headers={"Connection": "close"})
             await private_send({"type": "http.response.start", "status": 403, "headers": answer.raw_headers})
             await private_send({"type": "http.response.body", "body": answer.body, "more_body": True})

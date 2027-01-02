@@ -132,17 +132,15 @@ async def _run_agent_isolated(
                         collected_parts.append(part_fields)
             # Do NOT break on first final event — iterate entire stream
     except (asyncio.CancelledError, GeneratorExit):
-        logger.warning("Provider '%s' cancelled.", agent.name)
+        logger.warning("agent_cancelled", extra={"agent": agent.name})
         raise
     except RuntimeError as exc:
-        logger.warning("Provider '%s' runtime error: %s",
-                       agent.name, str(exc).split('\n')[0][:200])
+        logger.warning("agent_failed", extra={"agent": agent.name, "error": type(exc).__name__})
         if _is_rate_limit_error(exc):
             raise RateLimitError(str(exc))
         raise
     except Exception as exc:
-        logger.warning("Provider '%s' failed: %s",
-                       agent.name, str(exc).split('\n')[0][:200])
+        logger.warning("agent_failed", extra={"agent": agent.name, "error": type(exc).__name__})
         if _is_rate_limit_error(exc):
             raise RateLimitError(str(exc))
         raise  # All exceptions propagate — nothing is swallowed
@@ -153,29 +151,6 @@ async def _run_agent_isolated(
             pass
 
     success = bool(collected_text.strip()) or bool(collected_parts)
-
-    # Debug dump of final result
-    import json as _jd
-    _m = getattr(agent, 'model', None)
-    if isinstance(_m, str):
-        _model = _m
-    elif _m is not None:
-        _model = str(getattr(_m, 'model', 'unknown'))
-    else:
-        _model = 'unknown'
-    _text_preview = collected_text[:800] + "..." if len(collected_text) > 800 else collected_text
-    print(f"\n=== ADK AGENT RESULT (agent={agent.name}) ===")
-    print(_jd.dumps({
-        "agent": agent.name,
-        "model": _model,
-        "events_seen": events_seen,
-        "collected_text_len": len(collected_text),
-        "success": success,
-        "text_preview": _text_preview,
-        "part_count": len(collected_parts),
-        "part_types": list({k for p in collected_parts for k in p}),
-    }, indent=2, default=str))
-    print("=== END ADK AGENT RESULT ===\n")
 
     return AgentResult(text=collected_text, success=success)
 
@@ -198,7 +173,7 @@ async def run_agent_safe(
     """
     problem = send_problem(agent.model)
     if problem:
-        logger.info("Skipping '%s': %s", agent.name, problem)
+        logger.info("agent_skipped", extra={"agent": agent.name})
         return "", False
     for attempt in range(1 + max_retries_on_rate_limit):
         try:
@@ -208,26 +183,21 @@ async def run_agent_safe(
             )
             return result.text, result.success
         except asyncio.TimeoutError:
-            logger.warning("Provider '%s' timed out after %ss. Continuing to next fallback.",
-                           agent.name, timeout)
+            logger.warning("agent_timed_out", extra={"agent": agent.name, "limit": timeout})
             return "", False
         except RateLimitError:
             if attempt < max_retries_on_rate_limit:
-                logger.info("Rate limited, retry %d/%d", attempt + 1, max_retries_on_rate_limit)
+                logger.info("rate_limited", extra={"agent": agent.name, "attempt": attempt + 1})
                 await asyncio.sleep(2 ** (attempt + 1))
                 continue
             return "", False
         except GeneratorExit:
-            logger.warning("Provider '%s' cancelled. Continuing to next fallback.", agent.name)
             await asyncio.sleep(0)  # yield so OTel can clean up its span context
             return "", False
         except asyncio.CancelledError:
-            logger.warning("Provider '%s' cancelled. Continuing to next fallback.", agent.name)
             await asyncio.sleep(0)  # yield so OTel can clean up its span context
             return "", False
         except RuntimeError:
-            logger.warning("Provider '%s' failed. Continuing to next fallback.", agent.name)
             return "", False
         except BaseException:
-            logger.warning("Provider '%s' failed. Continuing to next fallback.", agent.name)
             return "", False

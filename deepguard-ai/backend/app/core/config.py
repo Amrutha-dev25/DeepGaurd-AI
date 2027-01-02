@@ -151,7 +151,9 @@ class Settings(BaseSettings):
     supervisor_fallback_model: str = "groq/openai/gpt-oss-120b"
 
     # ── Logging ──────────────────────────────────────────────────────────
-    log_level: str = "INFO"
+    log_level: str = "INFO"  # of the app's own events. Other libraries never get below WARNING
+    log_to_file: bool = True
+    log_dir: str = ""  # empty: backend/logs. For app.jsonl and the audit chain of /api/analyze
 
     @field_validator(*_CREDENTIAL_FIELDS)
     @classmethod
@@ -168,12 +170,3 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
-
-# ── Startup credential audit ──────────────────────────────────────────
-import logging as _logging
-_logging.getLogger(__name__).info(
-    "Sightengine credentials: %s (user_len=%d secret_len=%d)",
-    "PRESENT" if settings.sightengine_api_user and settings.sightengine_api_secret else "MISSING",
-    len(settings.sightengine_api_user) if settings.sightengine_api_user else 0,
-    len(settings.sightengine_api_secret) if settings.sightengine_api_secret else 0,
-)

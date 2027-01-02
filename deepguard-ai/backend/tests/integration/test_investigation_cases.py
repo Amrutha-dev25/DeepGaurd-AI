@@ -285,6 +285,7 @@ def test_a_case_can_be_closed_and_continued(store, new_case):
 
 
 def test_the_storage_folder_can_be_set(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "case_storage_dir", "")
     monkeypatch.setattr(storage, "DEFAULT_ROOT", tmp_path / "default")
     assert CaseStore().root == (tmp_path / "default").resolve()  # an empty setting is not the current folder
     monkeypatch.setattr(settings, "case_storage_dir", str(tmp_path / "chosen"))

@@ -1,6 +1,5 @@
 """Assembles the pipeline result and writes the audit entry."""
 
-import json
 import logging
 import time
 from datetime import datetime, timezone
@@ -58,29 +57,6 @@ def build_final_result(
     # because it was never validated against labeled data and was actively
     # making the calibrated confidence worse.
     provider_conf = verdict["confidence"]
-    logger.info("=== VERDICT CHAIN ===")
-    logger.info("  Provider confidence: %.4f", provider_conf)
-    logger.info("  Final verdict: %s (conf=%.4f)", verdict.get("verdict", "?"), provider_conf)
-
-    # === STAGE 7: FINAL VERDICT LOGIC ===
-    _investigation_trace = investigation_trace or {}
-    _evidence_table = _investigation_trace.get("evidence_table", [])
-    _reasoning_log = _investigation_trace.get("reasoning_log", [])
-    _converged = _investigation_trace.get("converged", False)
-    print(f"\n{'='*60}")
-    print("STAGE 7 — FINAL VERDICT LOGIC")
-    print(f"{'='*60}")
-    print(f"Verdict from analysis: {json.dumps(verdict, indent=2)}")
-    print(f"\nEvidence table ({len(_evidence_table)} entries):")
-    for _e in _evidence_table:
-        print(f"  round={_e.get('round')} cap={_e.get('capability')} verdict={_e.get('verdict')} conf={_e.get('confidence')}")
-    print(f"\nReasoning log ({len(_reasoning_log)} entries):")
-    for _r in _reasoning_log:
-        print(f"  {_r[:200]}")
-    print(f"\nConverged: {_converged}")
-    print(f"Model used: {model_used}")
-    print(f"Fallback used: {fallback_used}")
-    print(f"{'='*60}\n")
 
     # ── Create immutable final verdict (Req 8) ────────────────────
     # Copy the verdict so no later code can mutate the original
@@ -97,7 +73,6 @@ def build_final_result(
         fallback_used=fallback_used,
         investigation_trace=investigation_trace,
     )
-    logger.info("Report verdict: %s (conf=%.4f)", report_json.get("verdict", "?"), report_json.get("confidence", 0))
     report_markdown = format_report_markdown(report_json, report_text)
 
     # Always attempt PDF — never skip, never return empty
@@ -105,9 +80,8 @@ def build_final_result(
     try:
         from app.reporting.pdf_service import generate_pdf
         report_pdf = generate_pdf(report_markdown)
-        logger.info("PDF generated: %d bytes", len(report_pdf))
     except Exception as exc:
-        logger.warning("PDF generation skipped: %s", exc)
+        logger.warning("pdf_not_made", extra={"error": type(exc).__name__})
 
     entry = {
         "request_id": request_id,
@@ -123,10 +97,7 @@ def build_final_result(
     try:
         write_entry(entry)
     except Exception as exc:
-        logger.error("Failed to write audit entry: %s", exc)
-
-    logger.info("API verdict: %s (conf=%.4f)", report_json.get("verdict", "?"), report_json.get("confidence", 0))
-    logger.info("=== VERDICT CHAIN COMPLETE ===")
+        logger.error("audit_entry_not_written", extra={"error": type(exc).__name__})
 
     return {
         "request_id": request_id,

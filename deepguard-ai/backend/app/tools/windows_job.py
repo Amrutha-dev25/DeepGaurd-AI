@@ -109,5 +109,5 @@ class WindowsJob:
         for handle in members:
             left = max(0, int((deadline - time.monotonic()) * 1000))
             if self._api.WaitForSingleObject(handle, left) != 0:
-                logger.error("A process of a tool could not be ended")
+                logger.error("tool_process_not_ended")
             self._api.CloseHandle(handle)

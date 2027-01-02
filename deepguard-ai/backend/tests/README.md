@@ -23,6 +23,7 @@ tests/
 │   ├── test_tool_measurement.py      The measuring script in evaluation/tools/
 │   ├── test_tool_registry.py         Manifests, fingerprints, registry, approval command
 │   ├── data/                         Saved trace in format version 1. Never regenerate it
+│   ├── test_logs.py                  Form of a log line, rotation, full disks, frozen outputs
 │   └── test_architecture.py          Imports, layers, cycles, routes, file locations
 ├── media_samples.py                  Generated pictures, videos and file parts with known content
 ├── forensic_tool_helpers.py          Runs one built-in tool and checks it against its manifest
@@ -45,6 +46,8 @@ tests/
 │   ├── loop_cases.py                 Scripted planners and tool results for it. A simulation, no AI
 │   ├── test_investigation_cases.py   Intake, case storage, recorded and interrupted tool runs
 │   ├── test_investigation_api.py     Who may use the new API, errors, restarts, nothing private
+│   ├── test_log_leaks.py             Plants secrets everywhere and searches every output for them
+│   ├── test_no_user_data.py          Tests never touch the developer's own logs and cases
 │   └── e2e/                          Starts a local server and uploads files
 ├── live/                  Never collected by pytest: needs keys or a running server
 │   ├── eval/              run_evaluation.py and helpers

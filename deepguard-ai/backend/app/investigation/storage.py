@@ -26,6 +26,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from app.core.config import settings
+from app.core.logs import case_ref
 from app.investigation.events import ToolFinished, ToolRefused
 from app.investigation.models import (
     ActionStatus,
@@ -160,7 +161,7 @@ class Case:
                 _remove(path)
             except OSError as exc:
                 complete = False
-                logger.warning("A file of %s could not be deleted: %s", self.case_id, type(exc).__name__)
+                logger.warning("case_file_not_deleted", extra={"case": case_ref(self.case_id), "error": type(exc).__name__})
         return complete
 
     def close(self) -> None:
@@ -242,7 +243,7 @@ class CaseStore:
         try:
             _remove_tree(folder)
         except OSError as exc:  # must not replace the reason why the intake failed
-            logger.warning("An unfinished case could not be removed: %s", type(exc).__name__)
+            logger.warning("unfinished_case_not_deleted", extra={"error": type(exc).__name__})
         finally:
             self._released(folder.name)
 
@@ -343,7 +344,7 @@ class CaseStore:
                 else:
                     continue
             except (OSError, CaseBusy, CaseNotFound) as exc:
-                logger.warning("A case folder could not be removed: %s", type(exc).__name__)
+                logger.warning("case_not_deleted", extra={"error": type(exc).__name__})
                 continue
             removed.append(name)
         return removed

@@ -27,6 +27,7 @@ from app.investigator.supervisor_agent import (
     create_supervisor_agent,
 )
 from app.llm import agent_runner
+from tests.conftest import PRIVATE_SETTINGS
 
 BACKEND = Path(__file__).resolve().parents[2]
 
@@ -190,6 +191,7 @@ async def test_adk_and_litellm_versions_work_together(online, monkeypatch, statu
 def test_fresh_process_starts_without_any_keys():
     env = {k: v for k, v in os.environ.items() if k.lower() not in Settings.model_fields}
     env |= {n.upper(): "" for n in Settings.model_fields if n.endswith(("_api_key", "_api_user", "_api_secret"))}
+    env |= {n: os.environ[n] for n in PRIVATE_SETTINGS}  # "fresh" must not mean the developer's own cases and logs
     out = subprocess.run(
         [sys.executable, "-c",
          "from fastapi.testclient import TestClient\nfrom app.api import app\n"

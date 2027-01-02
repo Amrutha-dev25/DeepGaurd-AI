@@ -12,6 +12,8 @@ os.environ["OFFLINE_MODE"] = "true"
 os.environ["INVESTIGATIONS_ENABLED"] = "false"  # would open your own stored cases
 sys.path.insert(0, os.getcwd())
 
+os.environ["LOG_DIR"] = tempfile.mkdtemp(prefix="deepguard-e2e-")  # before the settings are read
+
 import uvicorn  # noqa: E402
 
 from app.reporting import audit_service  # noqa: E402

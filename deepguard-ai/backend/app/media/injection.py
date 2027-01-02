@@ -118,5 +118,5 @@ def security_checkpoint(context: dict[str, Any]) -> dict[str, Any]:
     secured = redact_pii(context) if settings.pii_redaction_enabled else context
     flagged = settings.injection_detection_enabled and looks_like_instructions(secured)
     if flagged:
-        logger.warning("The file contains instruction-like text. It is kept as evidence and not sent to any model.")
+        logger.warning("instruction_like_text")
     return {"flagged": flagged, "secured_context": secured}

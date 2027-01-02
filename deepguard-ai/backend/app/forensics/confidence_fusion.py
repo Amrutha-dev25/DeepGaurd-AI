@@ -5,10 +5,7 @@ switched off because its ranges were never validated; see AUDIT_REPORT.md, V4.
 Do not connect it to a verdict without validating the ranges first.
 """
 
-import logging
 from typing import Any
-
-logger = logging.getLogger(__name__)
 
 _AUTHENTIC_RANGES = {
     "ela_mean_difference": (0.05, 0.50),
@@ -126,13 +123,5 @@ def _fuse_confidence(
         fused = max(base_conf, agreement * 0.9 + 0.1)
     else:
         fused = base_conf * 0.5 + agreement * 0.3
-
-    logger.info(
-        "Confidence fusion: base=%.4f forensic_agreement=%.4f "
-        "(fake_signals=%d real_signals=%d total=%d) => fused=%.4f",
-        base_conf, agreement,
-        forensic_fake_signals, forensic_real_signals, forensic_total,
-        fused,
-    )
 
     return round(min(1.0, max(0.0, fused)), 4)

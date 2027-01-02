@@ -78,14 +78,14 @@ class ToolRegistry:
         try:
             folders |= {e.tool_id for e in read_lock(lock_file).tools}
         except ToolUnavailable:
-            logger.error("tools.lock cannot be read: no tool is available")
+            logger.error("approvals_unreadable")
         for name in sorted(folders):
             try:
                 self._tools[name] = self._check(name)
             except ToolUnavailable as problem:
                 self.unavailable[name] = problem.code
                 if problem.code not in ("not_approved", "disabled", "retired"):
-                    logger.error("Tool %s is not available: %s", name, problem.code)
+                    logger.error("tool_not_available", extra={"tool_id": name, "code": problem.code})
 
     def _check(self, tool_id: str) -> ToolCode:
         """Compare lock file and disk as they are now."""
@@ -120,7 +120,7 @@ class ToolRegistry:
         """Until the next start. health.py and note_run() use this. It can only take a tool away."""
         if self._tools.pop(tool_id, None):
             self.unavailable[tool_id] = code
-            logger.error("Tool %s was switched off: %s", tool_id, code)
+            logger.error("tool_switched_off", extra={"tool_id": tool_id, "code": code})
 
     def note_run(self, tool_id: str, media_sha256: str, worked: bool) -> None:
         """Switch a tool off after it failed on several different files in a row.

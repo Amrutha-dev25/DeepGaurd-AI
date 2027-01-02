@@ -11,7 +11,6 @@ import asyncio
 import io
 import json
 import logging
-import os
 from typing import Any
 
 import aiohttp
@@ -23,10 +22,6 @@ from app.core.consent import ExternalService, NotPermitted, check_request
 logger = logging.getLogger(__name__)
 
 PARSER_VERSION = "v3"
-
-# Startup provenance — proves the correct file is loaded at runtime
-logger.info("Loaded Sightengine provider: %s", os.path.abspath(__file__))
-logger.info("Parser version: %s", PARSER_VERSION)
 
 # ── Models requested ─────────────────────────────────────────────────
 # deepfake: face-swap / face-manipulation detection (real photo, tampered face)
@@ -64,11 +59,9 @@ def _resize_large_image(image_bytes: bytes, mime_type: str) -> bytes:
         fmt = "JPEG" if "jpeg" in mime_type or "jpg" in mime_type else "PNG"
         img.save(buf, format=fmt, quality=COMPRESS_QUALITY, optimize=True)
         reduced = buf.getvalue()
-        logger.info("Resized image %dx%d -> %dx%d (%d -> %d bytes)",
-                    w, h, new_size[0], new_size[1], len(image_bytes), len(reduced))
         return reduced
     except Exception as exc:
-        logger.warning("Image resize failed (%s) — sending original", exc)
+        logger.warning("image_not_resized", extra={"error": type(exc).__name__})
         return image_bytes
 
 # ── Thresholds for verdict mapping ──────────────────────────────────────
@@ -175,8 +168,6 @@ def _extract_score(result: dict[str, Any]) -> tuple[float, str, list[str]]:
     supporting: list[str] = []
     candidates: list[dict[str, Any]] = []
 
-    logger.info("=== _extract_score TRACE (parser v3) ===")
-
     # ── Explicit known-key extraction ───────────────────────────────
     deepfake_block = result.get("deepfake")
     if isinstance(deepfake_block, dict) and isinstance(deepfake_block.get("prob"), (int, float)):
@@ -205,25 +196,13 @@ def _extract_score(result: dict[str, Any]) -> tuple[float, str, list[str]]:
                     "path": f"type.{k}",
                 })
 
-    for c in candidates:
-        logger.info("  Known-key candidate: type=%s prob=%.4f path=%s",
-                     c["type"], c["prob"], c["path"])
-
     # ── Fallback to recursive search if nothing found via known keys ──
     if not candidates:
-        logger.warning("No known deepfake/genai keys found — falling back to recursive search")
         found_scores = _recursive_find_scores(result)
-        for s in found_scores:
-            logger.info("  Fallback candidate: type=%s prob=%s path=%s",
-                         s.get("type"), s.get("prob"), s.get("path"))
         candidates = found_scores
 
     if not candidates:
-        logger.warning(
-            "Sightengine response contains NO probability fields anywhere: %s",
-            list(result.keys())
-        )
-        logger.info("=== _extract_score TRACE END: returning 0.5/uncertain (no candidates) ===")
+        logger.warning("detector_reply_without_score", extra={"service": "sightengine"})
         return 0.5, "uncertain", ["No confidence score found in Sightengine response"]
 
     # ── Take MAX across all candidates — either signal firing is fake ─
@@ -231,15 +210,10 @@ def _extract_score(result: dict[str, Any]) -> tuple[float, str, list[str]]:
     prob = selected["prob"]
     verdict_type = selected["type"]
 
-    logger.info("SELECTED (max): prob=%.4f type=%s path=%s", prob, verdict_type, selected.get("path", "?"))
-
     for c in candidates:
         supporting.append(f"Sightengine [{c['path']}] — prob={c['prob']:.4f}, type={c['type']}")
 
     prob = max(0.0, min(1.0, prob))
-
-    logger.info("FINAL SCORE from _extract_score: prob=%.4f type=%s", prob, verdict_type)
-    logger.info("=== _extract_score TRACE END ===")
 
     return prob, verdict_type, supporting
 
@@ -261,19 +235,6 @@ def _normalize_verdict(sightengine_result: dict[str, Any]) -> dict[str, Any]:
         confidence = 1.0 - prob
     else:
         confidence = 0.5
-
-    logger.info("========== PARSER TRACE ==========")
-    logger.info("Raw JSON:\n%s", json.dumps(sightengine_result, indent=2, default=str))
-    for i, s in enumerate(supporting):
-        logger.info("Candidate %d: %s", i + 1, s)
-    logger.info("Selected (max): %s", df_type)
-    logger.info("Probability: %.4f", prob)
-    logger.info("Threshold: %s (FAKE>=%.2f, REAL<=%.2f)",
-                 "FAKE" if prob >= FAKE_THRESHOLD else "REAL" if prob <= REAL_THRESHOLD else "INCONCLUSIVE",
-                 FAKE_THRESHOLD, REAL_THRESHOLD)
-    logger.info("Verdict: %s", verdict)
-    logger.info("Confidence: %.4f", confidence)
-    logger.info("=================================")
 
     forensic_obs: list[str] = list(supporting) if supporting else [
         f"Sightengine probability: {prob:.4f}, type: {df_type}"
@@ -332,10 +293,6 @@ def _normalize_verdict(sightengine_result: dict[str, Any]) -> dict[str, Any]:
         ),
     }
 
-    logger.info("FINAL SCORE from _normalize_verdict: prob=%.4f type=%s verdict=%s confidence=%.4f",
-                prob, df_type, verdict, confidence)
-    logger.info("=== SIGHTENGINE NORMALIZED VERDICT ===\n%s",
-                json.dumps(normalized, indent=2))
     return normalized
 
 
@@ -345,12 +302,11 @@ async def analyze_with_sightengine(
     timeout: int = 30,
 ) -> dict[str, Any]:
     """Send image to Sightengine deepfake+genai APIs and return normalized verdict."""
-    logger.info("Parser version=%s", PARSER_VERSION)
     api_user = settings.sightengine_api_user
     api_secret = settings.sightengine_api_secret
 
     if not api_user or not api_secret:
-        logger.warning("Sightengine API credentials not configured — skipping")
+        logger.warning("detector_not_configured", extra={"service": "sightengine"})
         return {
             "verdict": "error",
             "confidence": 0.0,
@@ -362,7 +318,7 @@ async def analyze_with_sightengine(
             raise NotPermitted("SIGHTENGINE_ENABLED is off")
         check_request(ExternalService.SIGHTENGINE, settings.sightengine_api_url)
     except NotPermitted as exc:
-        logger.warning("Sightengine request refused: %s", exc)
+        logger.warning("request_refused", extra={"service": "sightengine"})
         return {"verdict": "error", "confidence": 0.0, "error": f"Not sent: {exc}"}
 
     # Resize large images before sending to reduce upload/processing time
@@ -384,8 +340,6 @@ async def analyze_with_sightengine(
                 timeout=aiohttp.ClientTimeout(total=timeout),
             ) as resp:
                 body = await resp.text()
-                logger.info("SIGHTENGINE HTTP RESPONSE: status=%d body_preview=%s",
-                            resp.status, body[:1000])
                 if resp.status != 200:
                     # Parse error details for clearer logging
                     error_detail = body[:500]
@@ -395,13 +349,10 @@ async def analyze_with_sightengine(
                         err_msg = err_json.get("error", {}).get("message", body[:300])
                         error_detail = f"{err_type}: {err_msg}"
                         if err_type == "usage_limit":
-                            logger.error(
-                                "SIGHTENGINE QUOTA EXCEEDED: %s — all requests will fall through to LLM fallbacks "
-                                "until quota resets or plan is upgraded.", err_msg
-                            )
+                            logger.error("detector_quota_used_up", extra={"service": "sightengine"})
                     except json.JSONDecodeError:
                         pass
-                    logger.warning("Sightengine returned HTTP %d: %s", resp.status, error_detail)
+                    logger.warning("detector_http_error", extra={"service": "sightengine", "status": resp.status})
                     return {
                         "verdict": "error",
                         "confidence": 0.0,
@@ -409,10 +360,7 @@ async def analyze_with_sightengine(
                     }
                 result = json.loads(body)
                 if result.get("status") != "success":
-                    logger.warning(
-                        "Sightengine returned non-success status: %s",
-                        result.get("status", body[:200]),
-                    )
+                    logger.warning("detector_refused", extra={"service": "sightengine"})
                     return {
                         "verdict": "error",
                         "confidence": 0.0,
@@ -424,10 +372,10 @@ async def analyze_with_sightengine(
                     return {"verdict": "error", "confidence": 0.0, "error": "Sightengine returned no score"}
                 return normalized
     except asyncio.TimeoutError:
-        logger.warning("Sightengine request timed out after %ds", timeout)
+        logger.warning("detector_timed_out", extra={"service": "sightengine", "limit": timeout})
         return {"verdict": "error", "confidence": 0.0, "error": "Sightengine timeout"}
     except Exception as exc:
-        logger.warning("Sightengine request failed: %s", exc)
+        logger.warning("detector_failed", extra={"service": "sightengine", "error": type(exc).__name__})
         return {
             "verdict": "error",
             "confidence": 0.0,

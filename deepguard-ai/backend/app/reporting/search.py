@@ -67,10 +67,10 @@ def search_web(query: str, num_results: int = 5) -> dict[str, Any]:
             })
         return {"results": results, "total_results": len(results)}
     except ImportError:
-        logger.warning("tavily-py not installed — web search unavailable")
+        logger.warning("search_not_installed", extra={"service": "tavily"})
         return {"results": [], "total_results": 0, "note": "tavily-py package not installed."}
     except Exception as e:
-        logger.warning("Web search failed: %s", e)
+        logger.warning("search_failed", extra={"service": "tavily", "error": type(e).__name__})
         return {"results": [], "total_results": 0, "error": str(e)}
 
 

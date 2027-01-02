@@ -54,15 +54,12 @@ async def run_router_with_fallback(
     pipeline_type: str,
 ) -> tuple[dict[str, Any], str, bool]:
     """Run Router Agent with Groq -> NVIDIA Omni -> Gemini -> Deterministic fallback."""
-    logger.info("RUNNING: %s", __file__)
-    logger.info("Function: run_router_with_fallback()")
     routing: dict[str, Any] = _deterministic_routing(mime_type, pipeline_type)
     model_used = "deterministic"
     fallback_used = False
     router_text = ""
 
     # Primary: Groq
-    logger.info("Trying Router Primary: Groq (%s)", settings.router_model)
     try:
         router_text, ok = await run_agent_safe(
             router_agent, router_prompt, timeout=settings.request_timeout_seconds,
@@ -72,16 +69,13 @@ async def run_router_with_fallback(
             if _router_json_valid(parsed):
                 routing = parsed
                 model_used = settings.router_model
-                logger.info("Router Primary succeeded: %s", routing)
                 return routing, model_used, fallback_used
-            logger.warning("Router Primary (Groq) returned invalid/missing keys: %s",
-                           parsed.keys() if parsed else "None")
-        logger.warning("Router Primary (Groq) FAILED")
+            logger.warning("reply_not_usable", extra={"stage": "router", "service": "groq"})
+        logger.warning("provider_gave_nothing", extra={"stage": "router", "service": "groq"})
     except Exception as exc:
-        logger.warning("Router Primary (Groq) FAILED: %s", str(exc).split('\n')[0][:200])
+        logger.warning("provider_failed", extra={"stage": "router", "service": "groq", "error": type(exc).__name__})
 
     # Fallback 1: NVIDIA Omni
-    logger.info("Trying Router Fallback 1: NVIDIA Omni (%s)", settings.router_fallback2_model)
     try:
         router_text, ok = await run_agent_safe(
             router_fb1, router_prompt, timeout=settings.request_timeout_seconds,
@@ -92,17 +86,14 @@ async def run_router_with_fallback(
                 routing = parsed
                 model_used = settings.router_fallback2_model
                 fallback_used = True
-                logger.info("Router Fallback 1 (NVIDIA) succeeded: %s", routing)
                 return routing, model_used, fallback_used
-            logger.warning("Router Fallback 1 (NVIDIA) returned invalid/missing keys: %s",
-                           parsed.keys() if parsed else "None")
-        logger.warning("Router Fallback 1 (NVIDIA) FAILED")
+            logger.warning("reply_not_usable", extra={"stage": "router", "service": "nvidia"})
+        logger.warning("provider_gave_nothing", extra={"stage": "router", "service": "nvidia"})
     except Exception as exc:
-        logger.warning("Router Fallback 1 (NVIDIA) FAILED: %s", str(exc).split('\n')[0][:200])
+        logger.warning("provider_failed", extra={"stage": "router", "service": "nvidia", "error": type(exc).__name__})
 
     # Fallback 2: Gemini
     if settings.enable_gemini_fallback and settings.google_api_key:
-        logger.info("Trying Router Fallback 2: Gemini (%s)", settings.router_fallback1_model)
         try:
             router_text, ok = await run_agent_safe(
                 router_fb3, router_prompt, timeout=settings.request_timeout_seconds,
@@ -113,19 +104,13 @@ async def run_router_with_fallback(
                     routing = parsed
                     model_used = settings.router_fallback1_model
                     fallback_used = True
-                    logger.info("Router Fallback 2 (Gemini) succeeded: %s", routing)
                     return routing, model_used, fallback_used
-                logger.warning("Router Fallback 2 (Gemini) returned invalid/missing keys: %s",
-                               parsed.keys() if parsed else "None")
-            logger.warning("Router Fallback 2 (Gemini) FAILED")
+                logger.warning("reply_not_usable", extra={"stage": "router", "service": "gemini"})
+            logger.warning("provider_gave_nothing", extra={"stage": "router", "service": "gemini"})
         except Exception as exc:
-            logger.warning("Router Fallback 2 (Gemini) FAILED: %s", str(exc).split('\n')[0][:200])
-    else:
-        logger.info("Router Fallback 2 (Gemini) skipped — not configured")
+            logger.warning("provider_failed", extra={"stage": "router", "service": "gemini", "error": type(exc).__name__})
 
     # Fallback 3: Deterministic
-    logger.info("Trying Router Fallback 3: Deterministic routing (last resort)")
     routing = _deterministic_routing(mime_type, pipeline_type)
     fallback_used = True
-    logger.info("Router Fallback 3 succeeded: deterministic routing")
     return routing, "deterministic", fallback_used
