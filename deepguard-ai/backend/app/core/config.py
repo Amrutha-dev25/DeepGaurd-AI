@@ -112,6 +112,7 @@ class Settings(BaseSettings):
     ]
 
     # ── Investigation cases (new system, not used by /api/analyze) ───────
+    investigations_enabled: bool = True
     case_storage_dir: str = ""  # empty: backend/data/cases
     case_retention_days: int = Field(default=7, ge=1)
     max_video_seconds: int = 300

@@ -7,7 +7,9 @@ app/
 │   ├── main.py          FastAPI app, logging, CORS, rate limiting
 │   ├── routes.py        Health routes and POST /api/analyze
 │   ├── uploads.py       Upload folder, type detection, integrity check
-│   └── responses.py     Shapes the public JSON response
+│   ├── responses.py     Shapes the public JSON response
+│   ├── investigations.py  /api/v1/investigations, and starting its service
+│   └── local_only.py    Lets only this computer and the app's own pages use it
 ├── core/                Imports nothing else from app
 │   ├── config.py        All settings, read from deepguard-ai/.env
 │   └── verdict.py       The only place opinions become a verdict

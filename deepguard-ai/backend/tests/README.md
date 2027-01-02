@@ -44,6 +44,7 @@ tests/
 │   ├── test_loop.py                  The loop: modes, reactions, hostile planners, limits, crashes at every event
 │   ├── loop_cases.py                 Scripted planners and tool results for it. A simulation, no AI
 │   ├── test_investigation_cases.py   Intake, case storage, recorded and interrupted tool runs
+│   ├── test_investigation_api.py     Who may use the new API, errors, restarts, nothing private
 │   └── e2e/                          Starts a local server and uploads files
 ├── live/                  Never collected by pytest: needs keys or a running server
 │   ├── eval/              run_evaluation.py and helpers

@@ -2,7 +2,7 @@
 
 Step A6 of the new investigation system: `loop.py`, `limits.py` and `investigators/` in `backend/app/investigation/`.
 
-> **There is no AI in it yet.** The decisions come from a deterministic planner, `rules.py`: fixed rules, no model, no network. A local AI model is planned for Stage B. No API route uses the loop, and it is not approved for public use. On Windows, the separation of tool processes is a development-level safeguard only: see [TOOL_RUNNER.md](TOOL_RUNNER.md).
+> **There is no AI in it yet.** The decisions come from a deterministic planner, `rules.py`: fixed rules, no model, no network. A local AI model is planned for Stage B. The [API](API.md) is for this computer only, and it is not approved for public use. On Windows, the separation of tool processes is a development-level safeguard only: see [TOOL_RUNNER.md](TOOL_RUNNER.md).
 
 ```python
 with open_case(store, upload, "claim", RulesInvestigator.actor, ("Nobody edited this.",)) as case:

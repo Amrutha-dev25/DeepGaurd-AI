@@ -303,6 +303,7 @@ Each service can be reached only at its own official HTTPS address, which is fix
 | `GET` | `/health/ready` | Readiness check |
 | `GET` | `/readyz` | Readiness probe (alias) |
 | `POST` | `/api/analyze` | Submit media for analysis. Optional form field `external_services` |
+| | `/api/v1/investigations` | New investigation system, for your own computer only: see [docs/API.md](docs/API.md) |
 
 ### Running Tests
 
