@@ -4,10 +4,12 @@
                      trace.jsonl      every step, tool run and evidence record
                      artifacts/<sha>  files that tools produced, named by their hash
                      work/<action>/   scratch folder, removed after each tool run
+                     cancel           empty: the user cancelled this case
+           .in-use                    locked by the process that works on these cases
 
 There is no database: the trace already holds the case, and a second copy could
 disagree with it. A folder without a trace is an intake that did not finish.
-One backend process may use a storage folder at a time.
+One backend process may use a storage folder at a time: lock_storage() enforces it.
 """
 
 import hashlib
@@ -16,9 +18,10 @@ import os
 import re
 import shutil
 import stat
+import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 from uuid import uuid4
 
@@ -30,6 +33,7 @@ from app.investigation.models import (
     ArtifactRef,
     ErrorInfo,
     InvestigationState,
+    Phase,
 )
 from app.investigation.trace import TraceRecorder, drop_unfinished_line, replay
 from app.media.validation import EXTENSION_FOR
@@ -43,6 +47,9 @@ DEFAULT_ROOT = Path(__file__).resolve().parents[2] / "data" / "cases"
 _CASE_ID = re.compile(r"case-[0-9a-f]{32}")
 _DELETED = ".deleted-"
 _UNFINISHED_AFTER_SECONDS = 3600
+_TRACE = "trace.jsonl"
+_CANCEL = "cancel"
+ENDED = (Phase.COMPLETED, Phase.FAILED)
 
 
 class CaseNotFound(LookupError):
@@ -51,6 +58,10 @@ class CaseNotFound(LookupError):
 
 class CaseBusy(RuntimeError):
     """The case is already open in this process."""
+
+
+class StorageInUse(RuntimeError):
+    """Another backend works on the same storage folder."""
 
 
 def file_sha256(path: Path) -> str:
@@ -66,6 +77,18 @@ def _remove_tree(folder: Path) -> None:
         function(path)
 
     shutil.rmtree(folder, onerror=make_writable)
+
+
+def _remove(path: Path) -> None:
+    """Delete one entry of a case folder. A link is removed, never followed."""
+    if path.is_dir() and not path.is_symlink():
+        _remove_tree(path)
+        return
+    try:
+        path.unlink()
+    except PermissionError:  # Windows refuses to delete a read-only file
+        os.chmod(path, stat.S_IRWXU)
+        path.unlink()
 
 
 class Case:
@@ -117,9 +140,34 @@ class Case:
         os.replace(source, folder / ref.sha256)  # equal name means equal content
         return ref
 
+    @property
+    def cancel_requested(self) -> bool:
+        return (self.folder / _CANCEL).exists()
+
+    def remove_files(self) -> bool:
+        """Delete the media and everything made from it. The trace stays, so the report does too.
+
+        Returns False if something could not be deleted, for example because another
+        program has it open. Calling it again continues.
+        """
+        if self.state.phase not in ENDED:
+            raise ValueError("the case has not ended yet")
+        complete = True
+        for path in list(self.folder.iterdir()):
+            if path.name == _TRACE:
+                continue
+            try:
+                _remove(path)
+            except OSError as exc:
+                complete = False
+                logger.warning("A file of %s could not be deleted: %s", self.case_id, type(exc).__name__)
+        return complete
+
     def close(self) -> None:
-        self._recorder.close()
-        self._store._released(self.folder.name)
+        try:
+            self._recorder.close()  # writes what is still buffered, so a full disk can make it fail
+        finally:
+            self._store._released(self.folder.name)
 
     def __enter__(self) -> "Case":
         return self
@@ -134,6 +182,26 @@ class CaseStore:
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self._open: set[str] = set()
         self._lock = threading.Lock()
+
+    def lock_storage(self) -> Callable[[], None]:
+        """Keep other processes away from this folder. Returns the function that ends this.
+
+        The operating system holds the lock for the open file. It is gone when the process
+        ends, however it ends, so a crash cannot leave it behind. The file itself stays.
+        """
+        file = open(self.root / ".in-use", "ab")
+        try:
+            file.seek(0)
+            if sys.platform == "win32":
+                import msvcrt
+                msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            file.close()
+            raise StorageInUse("another backend uses this case storage") from exc
+        return file.close
 
     def _folder(self, case_id: object) -> Path:
         """The only place where an ID becomes a path. Anything but an exact ID is refused."""
@@ -162,12 +230,19 @@ class CaseStore:
         """A claimed, empty folder for intake. Turn it into a Case, or call discard()."""
         folder = self._folder(f"case-{uuid4().hex}")
         self._claim(folder.name)
-        folder.mkdir(mode=0o700)
+        try:
+            folder.mkdir(mode=0o700)
+        except BaseException:
+            self._released(folder.name)
+            raise
         return folder
 
     def discard(self, folder: Path) -> None:
+        """Remove a failed intake. What cannot be deleted now is left to clean_up()."""
         try:
             _remove_tree(folder)
+        except OSError as exc:  # must not replace the reason why the intake failed
+            logger.warning("An unfinished case could not be removed: %s", type(exc).__name__)
         finally:
             self._released(folder.name)
 
@@ -205,6 +280,18 @@ class CaseStore:
         """The current state of a stored case, checked, without opening it for writing."""
         return replay(self._existing(case_id) / "trace.jsonl")
 
+    def trace_path(self, case_id: str) -> Path:
+        """Internal, like `Case.folder`."""
+        return self._existing(case_id) / _TRACE
+
+    def request_cancel(self, case_id: str) -> None:
+        """Note on disk that the user cancelled, so that a crash does not forget it.
+
+        It is not in the trace, because only the thread that has the case open may write
+        there. That thread records the cancellation when it ends the case.
+        """
+        (self._existing(case_id) / _CANCEL).touch()
+
     def case_ids(self) -> list[str]:
         return sorted(p.name for p in self.root.iterdir()
                       if _CASE_ID.fullmatch(p.name) and (p / "trace.jsonl").is_file())
@@ -214,7 +301,10 @@ class CaseStore:
         known = {a.sha256 for action in self.read(case_id).actions for a in action.artifacts}
         if sha256 not in known:
             raise CaseNotFound("no such file in this case")
-        return self._folder(case_id) / "artifacts" / sha256
+        path = self._folder(case_id) / "artifacts" / sha256
+        if not path.is_file():
+            raise CaseNotFound("this file was deleted when the case ended")
+        return path
 
     def delete(self, case_id: str) -> None:
         """Remove media, trace and artifacts for good."""
@@ -228,10 +318,10 @@ class CaseStore:
         finally:
             self._released(case_id)
 
-    def clean_up(self, retention_days: int | None = None) -> list[str]:
+    def clean_up(self, retention_days: int | None = None, keep: Collection[str] = ()) -> list[str]:
         """Delete expired cases, unfinished intakes and half-deleted folders.
 
-        Returns the names. Nothing calls this automatically yet (step A7).
+        Returns the names. `keep` names cases that wait in the queue, and so are not open.
         """
         days = settings.case_retention_days if retention_days is None else retention_days
         now, removed = time.time(), []
@@ -239,8 +329,10 @@ class CaseStore:
             name = folder.name
             try:
                 if name.startswith(_DELETED) and _CASE_ID.fullmatch(name.removeprefix(_DELETED)):
+                    if name.removeprefix(_DELETED) in self._open:
+                        continue  # delete() is at work on it
                     _remove_tree(folder)
-                elif not _CASE_ID.fullmatch(name) or name in self._open:
+                elif not _CASE_ID.fullmatch(name) or name in self._open or name in keep:
                     continue  # not ours, or in use
                 elif (folder / "trace.jsonl").is_file():
                     if now - (folder / "trace.jsonl").stat().st_mtime < days * 86400:

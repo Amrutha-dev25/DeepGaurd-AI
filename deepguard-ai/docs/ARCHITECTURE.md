@@ -12,7 +12,8 @@ A new investigation system is being built beside it in small steps. **No route u
 | A4 | Six forensic tools: [FORENSIC_TOOLS.md](FORENSIC_TOOLS.md) | Done. Five are approved, `scan_timeline` is not |
 | A5 | Claim policy, validator and report: [CLAIM_POLICY.md](CLAIM_POLICY.md) | Done |
 | A6 | Investigation loop with a deterministic planner, limits, recovery: [INVESTIGATION_LOOP.md](INVESTIGATION_LOOP.md) | Done, awaiting review |
-| A7 | API, scheduled deletion, hardened Linux container | Not started |
+| A7.1 | Queue, cancelling, recovery and scheduled deletion: [SERVICE.md](SERVICE.md) | Done, awaiting review. Nothing starts it yet |
+| A7 | API, hardened Linux container | Not started |
 | B | Local model that makes the investigation decisions | Not started |
 
 ## Request Flow

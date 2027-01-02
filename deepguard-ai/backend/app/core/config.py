@@ -113,7 +113,7 @@ class Settings(BaseSettings):
 
     # ── Investigation cases (new system, not used by /api/analyze) ───────
     case_storage_dir: str = ""  # empty: backend/data/cases
-    case_retention_days: int = 7
+    case_retention_days: int = Field(default=7, ge=1)
     max_video_seconds: int = 300
     # Limits of one investigation. First guesses, to be changed after timing them.
     investigation_tool_calls: int = Field(default=10, ge=1)
@@ -121,6 +121,9 @@ class Settings(BaseSettings):
     investigation_seconds: int = Field(default=300, ge=1)
     investigation_tool_seconds: int = Field(default=30, ge=1)
     investigation_tool_memory_mb: int = Field(default=2048, ge=128)
+    # Each worker, and the check of a new file, can need the memory above at the same time.
+    investigation_workers: int = Field(default=1, ge=1, le=4)
+    investigation_queue_size: int = Field(default=5, ge=1, le=100)
 
     # ── Preprocessing ────────────────────────────────────────────────────
     image_target_size: int = 384

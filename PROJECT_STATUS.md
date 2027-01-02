@@ -19,7 +19,8 @@ Last updated: 1 January 2027. This file tracks the rebuild. The older engineerin
 | Stage A5: claim policy, validator and report | Done, committed (465e210). Rules and limits: `deepguard-ai/docs/CLAIM_POLICY.md` |
 | Stage A6: investigation loop, limits per case, recovery, switching off failing tools | Done on `stage-a/a6-investigation-loop` (60ecdd0), corrections awaiting review. **The planner is deterministic. There is no AI in it yet.** See `deepguard-ai/docs/INVESTIGATION_LOOP.md` |
 | Consent for external services in `/api/analyze` | Done on `stage-a/a7-api-security`, awaiting review. Checked with the real provider libraries and a stand-in for the internet, not with live providers |
-| Stage A7: API, scheduled deletion, hardened container | Planned, not started |
+| Stage A7.1: queue, cancelling, recovery, scheduled deletion | Done, awaiting review. Nothing starts it yet. See `deepguard-ai/docs/SERVICE.md` |
+| Stage A7: API, hardened container | Planned, not started |
 | Stage A8: evaluation cases | Not started |
 | Stage B: local model as investigator | Not started |
 
@@ -46,7 +47,7 @@ Last updated: 1 January 2027. This file tracks the rebuild. The older engineerin
 | S7 | Text visible inside a picture still reaches the vision models |
 | S6 | Each agent call now times out, but there is no limit for the whole request |
 | S8 | The tool runner is a development-level safeguard, not a sandbox. Native code can still read other files and use the network. A hardened Linux container is required before public use (A7). See `deepguard-ai/docs/TOOL_RUNNER.md` |
-| S9 | Stored cases are not encrypted, have no access control, and are not deleted automatically yet (A7) |
+| S9 | Stored cases are not encrypted, and have no access control (A7). The service deletes them, but nothing starts it yet |
 | S10 | The fingerprints detect changed tools. They do not stop someone who can edit both the code and `tools.lock`, and they do not cover installed libraries. Review every change to `tools.lock` |
 | S11 | The forensic tools miss many edits and also report untouched files. See `deepguard-ai/docs/tool_reports/`. Hand-held phone videos and current phone photos are hardly tested |
 | UI | Example counters and sample reports are invented, and labelled so; the contact form is disabled because nothing receives messages |
